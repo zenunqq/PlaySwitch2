@@ -7,51 +7,45 @@ public sealed class NativeException(string message) : Exception(message);
 
 public sealed class NativeGameLibrary : IDisposable
 {
-    private IntPtr _handle;
-    private readonly string _root;
+    private readonly LibraryHandle _handle;
 
     public NativeGameLibrary(string gameFilesRoot)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(gameFilesRoot);
-        _root = gameFilesRoot;
+        VerifyNativeVersion();
+        Root = gameFilesRoot;
         _handle = NativeMethods.LibraryOpen(gameFilesRoot);
-        if (_handle == IntPtr.Zero)
+        if (_handle.IsInvalid)
         {
+            _handle.Dispose();
             throw new NativeException($"Cannot open library: {NativeMethods.ReadLastError()}");
         }
     }
 
-    public string Root => _root;
+    public string Root { get; }
 
     public void Rescan()
     {
         ThrowIfDisposed();
-        if (NativeMethods.LibraryRescan(_handle) != NativeMethods.StatusOk)
-        {
-            throw new NativeException($"Rescan failed: {NativeMethods.ReadLastError()}");
-        }
+        ThrowIfFailed(NativeMethods.LibraryRescan(_handle), "Rescan failed");
     }
 
     public IReadOnlyList<GameRecord> GetGames()
     {
         ThrowIfDisposed();
         var count = NativeMethods.LibraryCount(_handle);
-        var games = new List<GameRecord>((int)count);
+        var games = new List<GameRecord>(checked((int)count));
         for (uint index = 0; index < count; index++)
         {
-            if (NativeMethods.LibraryGet(_handle, index, out var info) != NativeMethods.StatusOk)
-            {
-                throw new NativeException($"Cannot read game {index}: {NativeMethods.ReadLastError()}");
-            }
-
+            ThrowIfFailed(NativeMethods.LibraryGet(_handle, index, out var info), $"Cannot read game {index}");
             games.Add(new GameRecord(
                 NativeMethods.ReadString(info.TitleId),
                 NativeMethods.ReadString(info.DisplayName),
                 NativeMethods.ReadString(info.FilePath),
                 (GameFormat)info.Format,
                 info.SizeBytes,
-                (int)info.UpdateCount,
-                (int)info.DlcCount));
+                checked((int)info.UpdateCount),
+                checked((int)info.DlcCount)));
         }
 
         return games;
@@ -60,58 +54,58 @@ public sealed class NativeGameLibrary : IDisposable
     public SetupReport InspectSetup()
     {
         ThrowIfDisposed();
-        if (NativeMethods.LibrarySetup(_handle, out var info) != NativeMethods.StatusOk)
-        {
-            throw new NativeException($"Setup check failed: {NativeMethods.ReadLastError()}");
-        }
-
-        return new SetupReport((int)info.KeyFiles, (int)info.FirmwareFiles, (int)info.GameFiles);
+        ThrowIfFailed(NativeMethods.LibrarySetup(_handle, out var info), "Setup check failed");
+        return new SetupReport(
+            checked((int)info.KeyFiles),
+            checked((int)info.FirmwareFiles),
+            checked((int)info.GameFiles));
     }
 
     public IReadOnlyList<ModRecord> GetMods(string titleId)
     {
         ThrowIfDisposed();
-        var mods = NativeMethods.ModsOpen(_root, titleId);
-        if (mods == IntPtr.Zero)
+        ArgumentException.ThrowIfNullOrWhiteSpace(titleId);
+        using var mods = NativeMethods.ModsOpen(Root, titleId);
+        if (mods.IsInvalid)
         {
             throw new NativeException($"Cannot list mods: {NativeMethods.ReadLastError()}");
         }
 
-        try
+        var count = NativeMethods.ModsCount(mods);
+        var records = new List<ModRecord>(checked((int)count));
+        for (uint index = 0; index < count; index++)
         {
-            var count = NativeMethods.ModsCount(mods);
-            var records = new List<ModRecord>((int)count);
-            for (uint index = 0; index < count; index++)
-            {
-                if (NativeMethods.ModsGet(mods, index, out var info) != NativeMethods.StatusOk)
-                {
-                    throw new NativeException($"Cannot read mod {index}: {NativeMethods.ReadLastError()}");
-                }
-
-                records.Add(new ModRecord(
-                    NativeMethods.ReadString(info.Name),
-                    NativeMethods.ReadString(info.Directory),
-                    info.HasExefs != 0,
-                    info.HasRomfs != 0,
-                    info.HasCheats != 0));
-            }
-
-            return records;
+            ThrowIfFailed(NativeMethods.ModsGet(mods, index, out var info), $"Cannot read mod {index}");
+            records.Add(new ModRecord(
+                NativeMethods.ReadString(info.Name),
+                NativeMethods.ReadString(info.Directory),
+                info.HasExefs != 0,
+                info.HasRomfs != 0,
+                info.HasCheats != 0));
         }
-        finally
-        {
-            NativeMethods.ModsClose(mods);
-        }
+
+        return records;
     }
 
-    public void Dispose()
+    public void Dispose() => _handle.Dispose();
+
+    private static void VerifyNativeVersion()
     {
-        if (_handle != IntPtr.Zero)
+        var version = NativeMethods.NativeVersion();
+        if (version != NativeMethods.ExpectedNativeVersion)
         {
-            NativeMethods.LibraryClose(_handle);
-            _handle = IntPtr.Zero;
+            throw new NativeException(
+                $"Native library version {version} does not match expected {NativeMethods.ExpectedNativeVersion}.");
         }
     }
 
-    private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_handle == IntPtr.Zero, this);
+    private static void ThrowIfFailed(int status, string context)
+    {
+        if (status != NativeMethods.StatusOk)
+        {
+            throw new NativeException($"{context}: {NativeMethods.ReadLastError()}");
+        }
+    }
+
+    private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_handle.IsClosed, this);
 }

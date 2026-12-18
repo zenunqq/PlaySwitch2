@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace PlaySwitch2.Interop;
 
@@ -37,27 +38,31 @@ internal static class NativeMethods
     }
 
     internal const int StatusOk = 0;
+    internal const uint ExpectedNativeVersion = 1;
+
+    [DllImport(Library, EntryPoint = "ps2_native_version", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern uint NativeVersion();
 
     [DllImport(Library, EntryPoint = "ps2_library_open", CallingConvention = CallingConvention.Cdecl)]
-    internal static extern IntPtr LibraryOpen([MarshalAs(UnmanagedType.LPUTF8Str)] string gameFilesRoot);
+    internal static extern LibraryHandle LibraryOpen([MarshalAs(UnmanagedType.LPUTF8Str)] string gameFilesRoot);
 
     [DllImport(Library, EntryPoint = "ps2_library_close", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void LibraryClose(IntPtr library);
 
     [DllImport(Library, EntryPoint = "ps2_library_rescan", CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int LibraryRescan(IntPtr library);
+    internal static extern int LibraryRescan(LibraryHandle library);
 
     [DllImport(Library, EntryPoint = "ps2_library_count", CallingConvention = CallingConvention.Cdecl)]
-    internal static extern uint LibraryCount(IntPtr library);
+    internal static extern uint LibraryCount(LibraryHandle library);
 
     [DllImport(Library, EntryPoint = "ps2_library_get", CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int LibraryGet(IntPtr library, uint index, out GameInfo info);
+    internal static extern int LibraryGet(LibraryHandle library, uint index, out GameInfo info);
 
     [DllImport(Library, EntryPoint = "ps2_library_setup", CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int LibrarySetup(IntPtr library, out SetupInfo info);
+    internal static extern int LibrarySetup(LibraryHandle library, out SetupInfo info);
 
     [DllImport(Library, EntryPoint = "ps2_mods_open", CallingConvention = CallingConvention.Cdecl)]
-    internal static extern IntPtr ModsOpen(
+    internal static extern ModsHandle ModsOpen(
         [MarshalAs(UnmanagedType.LPUTF8Str)] string gameFilesRoot,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string titleId);
 
@@ -65,10 +70,10 @@ internal static class NativeMethods
     internal static extern void ModsClose(IntPtr mods);
 
     [DllImport(Library, EntryPoint = "ps2_mods_count", CallingConvention = CallingConvention.Cdecl)]
-    internal static extern uint ModsCount(IntPtr mods);
+    internal static extern uint ModsCount(ModsHandle mods);
 
     [DllImport(Library, EntryPoint = "ps2_mods_get", CallingConvention = CallingConvention.Cdecl)]
-    internal static extern int ModsGet(IntPtr mods, uint index, out ModInfo info);
+    internal static extern int ModsGet(ModsHandle mods, uint index, out ModInfo info);
 
     [DllImport(Library, EntryPoint = "ps2_save_export", CallingConvention = CallingConvention.Cdecl)]
     internal static extern int SaveExport(
@@ -95,4 +100,30 @@ internal static class NativeMethods
         pointer == IntPtr.Zero ? string.Empty : Marshal.PtrToStringUTF8(pointer) ?? string.Empty;
 
     internal static string ReadLastError() => ReadString(LastError());
+}
+
+internal sealed class LibraryHandle : SafeHandleZeroOrMinusOneIsInvalid
+{
+    private LibraryHandle() : base(ownsHandle: true)
+    {
+    }
+
+    protected override bool ReleaseHandle()
+    {
+        NativeMethods.LibraryClose(handle);
+        return true;
+    }
+}
+
+internal sealed class ModsHandle : SafeHandleZeroOrMinusOneIsInvalid
+{
+    private ModsHandle() : base(ownsHandle: true)
+    {
+    }
+
+    protected override bool ReleaseHandle()
+    {
+        NativeMethods.ModsClose(handle);
+        return true;
+    }
 }

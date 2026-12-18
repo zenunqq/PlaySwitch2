@@ -232,6 +232,7 @@ int main() {
     TestMods();
     TestSaves();
     TestCApi();
+    CHECK(ps2_native_version() == PS2_NATIVE_VERSION);
     if (g_failures != 0) {
         std::cerr << g_failures << " check(s) failed\n";
         return EXIT_FAILURE;

@@ -4,6 +4,7 @@
 #include <exception>
 #include <new>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "PlaySwitch2/GameLibrary.hpp"
@@ -199,5 +200,7 @@ int32_t ps2_save_import(const char* game_files_root, const char* app_data_root, 
 }
 
 const char* ps2_last_error(void) { return g_last_error.c_str(); }
+
+uint32_t ps2_native_version(void) { return PS2_NATIVE_VERSION; }
 
 }  // extern "C"

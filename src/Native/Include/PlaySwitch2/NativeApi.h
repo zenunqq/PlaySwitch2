@@ -10,6 +10,8 @@
 #define PS2_API __attribute__((visibility("default")))
 #endif
 
+#define PS2_NATIVE_VERSION 1u
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -69,6 +71,7 @@ PS2_API int32_t ps2_save_import(const char* game_files_root, const char* app_dat
                                 char* out_backup_path, size_t out_capacity);
 
 PS2_API const char* ps2_last_error(void);
+PS2_API uint32_t ps2_native_version(void);
 
 #ifdef __cplusplus
 }

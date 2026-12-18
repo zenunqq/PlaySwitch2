@@ -100,12 +100,28 @@ fs::path SaveManager::ImportSave(const std::string& title_id, const fs::path& li
     }
 
     fs::path backup;
-    if (fs::is_directory(live_save_directory, error) && !IsEmptyDirectory(live_save_directory)) {
+    const bool had_live_save = fs::is_directory(live_save_directory, error) && !IsEmptyDirectory(live_save_directory);
+    if (had_live_save) {
         backup = BackupDirectoryFor(id);
         CopyTree(live_save_directory, backup);
         RemoveContents(live_save_directory);
     }
-    CopyTree(source, live_save_directory);
+
+    try {
+        CopyTree(source, live_save_directory);
+    } catch (const SaveError& failure) {
+        if (had_live_save) {
+            try {
+                RemoveContents(live_save_directory);
+                CopyTree(backup, live_save_directory);
+            } catch (const SaveError& restore_failure) {
+                throw SaveError(std::string(failure.what()) + "; restore from " + backup.string() +
+                                " also failed: " + restore_failure.what());
+            }
+            throw SaveError(std::string(failure.what()) + "; the previous save was restored");
+        }
+        throw;
+    }
     return backup;
 }
 

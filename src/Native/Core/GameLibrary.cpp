@@ -1,5 +1,7 @@
 #include "PlaySwitch2/GameLibrary.hpp"
 
+#include "StringUtil.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <system_error>
@@ -8,19 +10,11 @@
 namespace playswitch2 {
 namespace {
 
+using text::ToLower;
+using text::ToUpper;
+using text::Trim;
+
 namespace fs = std::filesystem;
-
-std::string ToLower(std::string value) {
-    std::transform(value.begin(), value.end(), value.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return value;
-}
-
-std::string ToUpper(std::string value) {
-    std::transform(value.begin(), value.end(), value.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-    return value;
-}
 
 bool IsHex(char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; }
 
@@ -49,14 +43,6 @@ Companion Classify(std::uint64_t game_id, std::uint64_t other_id) {
     if ((game_id & 0xFFFULL) == 0 && other_id == (game_id | 0x800ULL)) return Companion::Update;
     if ((other_id >> 12) == (game_id >> 12) + 1 && (game_id & 0xFFFULL) == 0) return Companion::Dlc;
     return Companion::None;
-}
-
-std::string TrimmedCopy(const std::string& value) {
-    std::size_t begin = 0;
-    std::size_t end = value.size();
-    while (begin < end && std::isspace(static_cast<unsigned char>(value[begin]))) ++begin;
-    while (end > begin && std::isspace(static_cast<unsigned char>(value[end - 1]))) --end;
-    return value.substr(begin, end - begin);
 }
 
 bool CaseInsensitiveLess(const std::string& a, const std::string& b) {
@@ -134,7 +120,7 @@ std::string DeriveDisplayName(const std::string& file_name) {
         collapsed.push_back(is_space ? ' ' : c);
         previous_space = is_space;
     }
-    collapsed = TrimmedCopy(collapsed);
+    collapsed = Trim(collapsed);
     return collapsed.empty() ? stem : collapsed;
 }
 
