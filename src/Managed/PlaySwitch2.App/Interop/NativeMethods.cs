@@ -37,6 +37,14 @@ internal static class NativeMethods
         public int HasCheats;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct SessionStatusInfo
+    {
+        public int State;
+        public int ExitCode;
+        public int SignalNumber;
+    }
+
     internal const int StatusOk = 0;
     internal const uint ExpectedNativeVersion = 1;
 
@@ -93,6 +101,26 @@ internal static class NativeMethods
         byte[] outBackupPath,
         nuint outCapacity);
 
+    [DllImport(Library, EntryPoint = "ps2_session_start", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern SessionHandle SessionStart(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string coreExecutable,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string gameFile,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? configFile,
+        int fullscreen,
+        int userIndex);
+
+    [DllImport(Library, EntryPoint = "ps2_session_poll", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int SessionPoll(SessionHandle session, out SessionStatusInfo status);
+
+    [DllImport(Library, EntryPoint = "ps2_session_wait", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int SessionWait(SessionHandle session, uint timeoutMs, out SessionStatusInfo status);
+
+    [DllImport(Library, EntryPoint = "ps2_session_stop", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int SessionStop(SessionHandle session, uint graceMs, out SessionStatusInfo status);
+
+    [DllImport(Library, EntryPoint = "ps2_session_close", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern void SessionClose(IntPtr session);
+
     [DllImport(Library, EntryPoint = "ps2_last_error", CallingConvention = CallingConvention.Cdecl)]
     internal static extern IntPtr LastError();
 
@@ -124,6 +152,19 @@ internal sealed class ModsHandle : SafeHandleZeroOrMinusOneIsInvalid
     protected override bool ReleaseHandle()
     {
         NativeMethods.ModsClose(handle);
+        return true;
+    }
+}
+
+internal sealed class SessionHandle : SafeHandleZeroOrMinusOneIsInvalid
+{
+    private SessionHandle() : base(ownsHandle: true)
+    {
+    }
+
+    protected override bool ReleaseHandle()
+    {
+        NativeMethods.SessionClose(handle);
         return true;
     }
 }

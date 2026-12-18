@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "PlaySwitch2/EmulatorSession.hpp"
 #include "PlaySwitch2/GameLibrary.hpp"
 #include "PlaySwitch2/ModCatalog.hpp"
 #include "PlaySwitch2/SaveManager.hpp"
@@ -23,6 +24,10 @@ struct Ps2Library {
 
     playswitch2::GameLibrary library;
     std::vector<std::string> path_cache;
+};
+
+struct Ps2Session {
+    playswitch2::EmulatorSession session;
 };
 
 struct Ps2ModList {
@@ -53,6 +58,9 @@ int32_t Guarded(Callable&& body) {
     } catch (const playswitch2::SaveError& error) {
         SetError(error.what());
         return PS2_ERROR_IO;
+    } catch (const playswitch2::SessionError& error) {
+        SetError(error.what());
+        return PS2_ERROR_IO;
     } catch (const std::exception& error) {
         SetError(error.what());
         return PS2_ERROR_IO;
@@ -60,6 +68,13 @@ int32_t Guarded(Callable&& body) {
         SetError("unknown native failure");
         return PS2_ERROR_IO;
     }
+}
+
+void FillStatus(const playswitch2::SessionStatus& status, Ps2SessionStatus* out) {
+    if (out == nullptr) return;
+    out->state = static_cast<int32_t>(status.state);
+    out->exit_code = status.exit_code;
+    out->signal_number = status.signal_number;
 }
 
 }  // namespace
@@ -198,6 +213,69 @@ int32_t ps2_save_import(const char* game_files_root, const char* app_data_root, 
         return CopyOut(backup.string(), out_backup_path, out_capacity);
     });
 }
+
+Ps2Session* ps2_session_start(const char* core_executable, const char* game_file, const char* config_file,
+                              int32_t fullscreen, int32_t user_index) {
+    if (core_executable == nullptr || game_file == nullptr) {
+        SetError("null argument");
+        return nullptr;
+    }
+    try {
+        playswitch2::EmulatorLaunchRequest request;
+        request.core_executable = core_executable;
+        request.game_file = game_file;
+        if (config_file != nullptr && config_file[0] != '\0') request.config_file = std::filesystem::path(config_file);
+        request.fullscreen = fullscreen != 0;
+        if (user_index >= 0) request.user_index = user_index;
+
+        auto* handle = new Ps2Session();
+        try {
+            handle->session.Start(request);
+        } catch (...) {
+            delete handle;
+            throw;
+        }
+        return handle;
+    } catch (const std::exception& error) {
+        SetError(error.what());
+        return nullptr;
+    }
+}
+
+int32_t ps2_session_poll(Ps2Session* session, Ps2SessionStatus* out_status) {
+    if (session == nullptr) {
+        SetError("session handle is null");
+        return PS2_ERROR_ARGUMENT;
+    }
+    return Guarded([&] {
+        FillStatus(session->session.Poll(), out_status);
+        return PS2_OK;
+    });
+}
+
+int32_t ps2_session_wait(Ps2Session* session, uint32_t timeout_ms, Ps2SessionStatus* out_status) {
+    if (session == nullptr) {
+        SetError("session handle is null");
+        return PS2_ERROR_ARGUMENT;
+    }
+    return Guarded([&] {
+        FillStatus(session->session.Wait(std::chrono::milliseconds(timeout_ms)), out_status);
+        return PS2_OK;
+    });
+}
+
+int32_t ps2_session_stop(Ps2Session* session, uint32_t grace_ms, Ps2SessionStatus* out_status) {
+    if (session == nullptr) {
+        SetError("session handle is null");
+        return PS2_ERROR_ARGUMENT;
+    }
+    return Guarded([&] {
+        FillStatus(session->session.Stop(std::chrono::milliseconds(grace_ms)), out_status);
+        return PS2_OK;
+    });
+}
+
+void ps2_session_close(Ps2Session* session) { delete session; }
 
 const char* ps2_last_error(void) { return g_last_error.c_str(); }
 

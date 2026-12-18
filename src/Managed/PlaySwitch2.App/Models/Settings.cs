@@ -95,6 +95,7 @@ public sealed class AppSettings
     public const int MaxProfiles = 8;
 
     [JsonPropertyName("version")] public int Version { get; set; } = 1;
+    [JsonPropertyName("core_executable")] public string CoreExecutable { get; set; } = "/data/playswitch2/core/yuzu-cmd";
     [JsonPropertyName("game_files_root")] public string GameFilesRoot { get; set; } = "/data/playswitch2";
     [JsonPropertyName("active_profile")] public string ActiveProfileId { get; set; } = string.Empty;
     [JsonPropertyName("profiles")] public List<Profile> Profiles { get; set; } = new();

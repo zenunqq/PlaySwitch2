@@ -26,3 +26,16 @@ public sealed record ModRecord(
     bool HasExefs,
     bool HasRomfs,
     bool HasCheats);
+
+public enum SessionState
+{
+    NotStarted = 0,
+    Running = 1,
+    Exited = 2,
+    Signaled = 3
+}
+
+public sealed record SessionStatus(SessionState State, int ExitCode, int SignalNumber)
+{
+    public bool IsRunning => State == SessionState.Running;
+}

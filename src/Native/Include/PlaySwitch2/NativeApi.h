@@ -43,6 +43,20 @@ typedef struct Ps2ModInfo {
 } Ps2ModInfo;
 
 typedef struct Ps2ModList Ps2ModList;
+typedef struct Ps2Session Ps2Session;
+
+typedef struct Ps2SessionStatus {
+    int32_t state;
+    int32_t exit_code;
+    int32_t signal_number;
+} Ps2SessionStatus;
+
+enum Ps2SessionState {
+    PS2_SESSION_NOT_STARTED = 0,
+    PS2_SESSION_RUNNING = 1,
+    PS2_SESSION_EXITED = 2,
+    PS2_SESSION_SIGNALED = 3
+};
 
 enum Ps2Status {
     PS2_OK = 0,
@@ -69,6 +83,13 @@ PS2_API int32_t ps2_save_export(const char* game_files_root, const char* app_dat
 PS2_API int32_t ps2_save_import(const char* game_files_root, const char* app_data_root,
                                 const char* title_id, const char* live_save_directory,
                                 char* out_backup_path, size_t out_capacity);
+
+PS2_API Ps2Session* ps2_session_start(const char* core_executable, const char* game_file,
+                                      const char* config_file, int32_t fullscreen, int32_t user_index);
+PS2_API int32_t ps2_session_poll(Ps2Session* session, Ps2SessionStatus* out_status);
+PS2_API int32_t ps2_session_wait(Ps2Session* session, uint32_t timeout_ms, Ps2SessionStatus* out_status);
+PS2_API int32_t ps2_session_stop(Ps2Session* session, uint32_t grace_ms, Ps2SessionStatus* out_status);
+PS2_API void ps2_session_close(Ps2Session* session);
 
 PS2_API const char* ps2_last_error(void);
 PS2_API uint32_t ps2_native_version(void);

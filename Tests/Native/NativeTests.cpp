@@ -2,9 +2,13 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <chrono>
 #include <iostream>
+#include <sstream>
 #include <string>
+#include <sys/stat.h>
 
+#include "PlaySwitch2/EmulatorSession.hpp"
 #include "PlaySwitch2/GameLibrary.hpp"
 #include "PlaySwitch2/ModCatalog.hpp"
 #include "PlaySwitch2/NativeApi.h"
@@ -224,6 +228,102 @@ void TestCApi() {
     fs::remove_all(live.parent_path());
 }
 
+
+fs::path MakeFakeCore(const fs::path& directory, const std::string& body) {
+    const fs::path script = directory / "fake-core.sh";
+    Touch(script, "#!/bin/sh\n" + body + "\n");
+    chmod(script.c_str(), 0755);
+    return script;
+}
+
+void TestSessionArguments() {
+    using namespace playswitch2;
+    EmulatorLaunchRequest request;
+    request.core_executable = "/opt/core";
+    request.game_file = "/games/a.nsp";
+    CHECK((BuildArguments(request) == std::vector<std::string>{"/opt/core", "-g", "/games/a.nsp"}));
+
+    request.config_file = fs::path("/cfg/a.ini");
+    request.fullscreen = true;
+    request.user_index = 3;
+    request.extra_arguments = {"--mcp"};
+    CHECK((BuildArguments(request) ==
+           std::vector<std::string>{"/opt/core", "-c", "/cfg/a.ini", "-f", "-u", "3", "--mcp", "-g", "/games/a.nsp"}));
+}
+
+void TestSessionLifecycle() {
+    using namespace playswitch2;
+    const fs::path root = MakeTempRoot("session");
+    const fs::path game = root / "Game [0100AAAA00000000].nsp";
+    Touch(game);
+    const fs::path output = root / "args.txt";
+    setenv("PS2_TEST_OUT", output.c_str(), 1);
+
+    EmulatorLaunchRequest request;
+    request.game_file = game;
+
+    bool threw = false;
+    request.core_executable = root / "missing-core";
+    try {
+        ValidateRequest(request);
+    } catch (const SessionError&) {
+        threw = true;
+    }
+    CHECK(threw);
+
+    request.core_executable = MakeFakeCore(root, "printf '%s\\n' \"$@\" > \"$PS2_TEST_OUT\"\nexit 7");
+    request.user_index = 9;
+    threw = false;
+    try {
+        ValidateRequest(request);
+    } catch (const SessionError&) {
+        threw = true;
+    }
+    CHECK(threw);
+
+    request.user_index = 1;
+    request.fullscreen = true;
+    EmulatorSession session;
+    CHECK(session.Poll().state == SessionState::NotStarted);
+    session.Start(request);
+    const SessionStatus finished = session.Wait(std::chrono::milliseconds(5000));
+    CHECK(finished.state == SessionState::Exited);
+    CHECK(finished.exit_code == 7);
+
+    std::ifstream captured(output);
+    std::stringstream text;
+    text << captured.rdbuf();
+    CHECK(text.str().find("-f") != std::string::npos);
+    CHECK(text.str().find("-u\n1\n") != std::string::npos);
+    CHECK(text.str().find(game.string()) != std::string::npos);
+
+    request.core_executable = MakeFakeCore(root, "sleep 30");
+    EmulatorSession sleeper;
+    sleeper.Start(request);
+    CHECK(sleeper.IsRunning());
+    const SessionStatus stopped = sleeper.Stop(std::chrono::milliseconds(2000));
+    CHECK(stopped.state == SessionState::Signaled);
+    CHECK(!sleeper.IsRunning());
+
+    request.core_executable = MakeFakeCore(root, "trap '' TERM\nwhile true; do sleep 1; done");
+    EmulatorSession stubborn;
+    stubborn.Start(request);
+    CHECK(stubborn.Stop(std::chrono::milliseconds(200)).state == SessionState::Signaled);
+
+    Ps2Session* handle = ps2_session_start(request.core_executable.c_str(), game.c_str(), nullptr, 0, -1);
+    CHECK(handle != nullptr);
+    Ps2SessionStatus status{};
+    CHECK(ps2_session_poll(handle, &status) == PS2_OK);
+    CHECK(status.state == PS2_SESSION_RUNNING);
+    CHECK(ps2_session_stop(handle, 100, &status) == PS2_OK);
+    CHECK(status.state == PS2_SESSION_SIGNALED);
+    ps2_session_close(handle);
+    CHECK(ps2_session_start("/nonexistent/core", game.c_str(), nullptr, 0, -1) == nullptr);
+    CHECK(std::string(ps2_last_error()).find("not found") != std::string::npos);
+
+    fs::remove_all(root);
+}
+
 }  // namespace
 
 int main() {
@@ -232,6 +332,8 @@ int main() {
     TestMods();
     TestSaves();
     TestCApi();
+    TestSessionArguments();
+    TestSessionLifecycle();
     CHECK(ps2_native_version() == PS2_NATIVE_VERSION);
     if (g_failures != 0) {
         std::cerr << g_failures << " check(s) failed\n";

@@ -52,8 +52,47 @@ try
             Console.WriteLine(backup is null ? "imported (nothing to back up)" : $"imported, previous save backed up to {backup}");
             break;
         }
+        case "launch" when args.Length > 1:
+        {
+            var game = library.GetGames().FirstOrDefault(candidate =>
+                string.Equals(candidate.TitleId, args[1], StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(candidate.FilePath, args[1], StringComparison.Ordinal));
+            if (game is null)
+            {
+                Console.Error.WriteLine($"No game matches '{args[1]}'.");
+                return 1;
+            }
+
+            using var session = EmulatorSessionService.Start(
+                settings.CoreExecutable,
+                game.FilePath,
+                fullscreen: true,
+                userIndex: 0);
+            profiles.RecordPlayed(game.TitleId);
+            await store.SaveAsync(settings);
+
+            using var cancellation = new CancellationTokenSource();
+            Console.CancelKeyPress += (_, eventArgs) =>
+            {
+                eventArgs.Cancel = true;
+                cancellation.Cancel();
+            };
+
+            try
+            {
+                var final = await session.WaitForExitAsync(cancellation.Token);
+                Console.WriteLine($"core finished: {final.State} exit={final.ExitCode} signal={final.SignalNumber}");
+                return final.ExitCode;
+            }
+            catch (OperationCanceledException)
+            {
+                var final = session.Stop(TimeSpan.FromSeconds(5));
+                Console.WriteLine($"core stopped: {final.State}");
+                return 130;
+            }
+        }
         default:
-            Console.Error.WriteLine("usage: PlaySwitch2 [list | setup | mods <titleId> | export <titleId> <saveDir> | import <titleId> <saveDir>]");
+            Console.Error.WriteLine("usage: PlaySwitch2 [list | setup | mods <titleId> | export <titleId> <saveDir> | import <titleId> <saveDir> | launch <titleId|file>]");
             return 2;
     }
 
