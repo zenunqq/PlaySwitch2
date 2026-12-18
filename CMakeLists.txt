@@ -11,13 +11,13 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 option(PLAYSWITCH2_BUILD_TESTS "Build native tests" ON)
 
 add_library(PlaySwitch2Core STATIC
-    Source/Native/Core/GameLibrary.cpp
-    Source/Native/Core/ModCatalog.cpp
-    Source/Native/Core/SaveManager.cpp
+    src/Native/Core/GameLibrary.cpp
+    src/Native/Core/ModCatalog.cpp
+    src/Native/Core/SaveManager.cpp
 )
-target_include_directories(PlaySwitch2Core PUBLIC Source/Native/Include)
+target_include_directories(PlaySwitch2Core PUBLIC src/Native/Include)
 
-add_library(PlaySwitch2Native SHARED Source/Native/Core/NativeApi.cpp)
+add_library(PlaySwitch2Native SHARED src/Native/Core/NativeApi.cpp)
 target_link_libraries(PlaySwitch2Native PRIVATE PlaySwitch2Core)
 
 foreach(target PlaySwitch2Core PlaySwitch2Native)
