@@ -45,6 +45,18 @@ typedef struct Ps2ModInfo {
 typedef struct Ps2ModList Ps2ModList;
 typedef struct Ps2Session Ps2Session;
 
+typedef struct Ps2CoreConfig {
+    int32_t backend;
+    double resolution_scale;
+    int32_t filter;
+    int32_t async_shaders;
+    int32_t gpu_accuracy;
+    int32_t cpu_accuracy;
+    int32_t dma_accuracy;
+    int32_t reactive_flushing;
+    int32_t docked;
+} Ps2CoreConfig;
+
 typedef struct Ps2SessionStatus {
     int32_t state;
     int32_t exit_code;
@@ -90,6 +102,8 @@ PS2_API int32_t ps2_session_poll(Ps2Session* session, Ps2SessionStatus* out_stat
 PS2_API int32_t ps2_session_wait(Ps2Session* session, uint32_t timeout_ms, Ps2SessionStatus* out_status);
 PS2_API int32_t ps2_session_stop(Ps2Session* session, uint32_t grace_ms, Ps2SessionStatus* out_status);
 PS2_API void ps2_session_close(Ps2Session* session);
+
+PS2_API int32_t ps2_config_write(const Ps2CoreConfig* config, const char* destination);
 
 PS2_API const char* ps2_last_error(void);
 PS2_API uint32_t ps2_native_version(void);

@@ -63,9 +63,14 @@ try
                 return 1;
             }
 
+            var (video, performance) = profiles.Effective(game.TitleId);
+            var configPath = new CoreConfigService(Path.Combine(appDataRoot, "config", "core"))
+                .Write(game.TitleId, video, performance);
+
             using var session = EmulatorSessionService.Start(
                 settings.CoreExecutable,
                 game.FilePath,
+                configPath,
                 fullscreen: true,
                 userIndex: 0);
             profiles.RecordPlayed(game.TitleId);

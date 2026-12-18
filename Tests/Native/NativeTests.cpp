@@ -8,6 +8,7 @@
 #include <string>
 #include <sys/stat.h>
 
+#include "PlaySwitch2/CoreConfig.hpp"
 #include "PlaySwitch2/EmulatorSession.hpp"
 #include "PlaySwitch2/GameLibrary.hpp"
 #include "PlaySwitch2/ModCatalog.hpp"
@@ -324,6 +325,55 @@ void TestSessionLifecycle() {
     fs::remove_all(root);
 }
 
+void TestCoreConfig() {
+    using namespace playswitch2;
+    CHECK(ResolutionSetupIndex(1.0) == 3);
+    CHECK(ResolutionSetupIndex(2.0) == 6);
+    CHECK(ResolutionSetupIndex(0.5) == 1);
+    bool threw = false;
+    try {
+        ResolutionSetupIndex(1.7);
+    } catch (const ConfigError&) {
+        threw = true;
+    }
+    CHECK(threw);
+
+    CoreConfig config;
+    config.backend = RendererBackend::OpenGl;
+    config.resolution_scale = 2.0;
+    config.filter = ScalingFilter::Fsr;
+    config.async_shaders = true;
+    config.cpu_accuracy = CpuAccuracy::Unsafe;
+    config.docked = true;
+    const std::string text = RenderCoreConfig(config);
+    CHECK(text.find("[Renderer]\nbackend\\default=false\nbackend=0\n") != std::string::npos);
+    CHECK(text.find("resolution_setup=6\n") != std::string::npos);
+    CHECK(text.find("scaling_filter=6\n") != std::string::npos);
+    CHECK(text.find("use_asynchronous_shaders=1\n") != std::string::npos);
+    CHECK(text.find("[Cpu]\ncpu_accuracy\\default=false\ncpu_accuracy=2\n") != std::string::npos);
+    CHECK(text.find("[System]\nuse_docked_mode\\default=false\nuse_docked_mode=1\n") != std::string::npos);
+
+    const fs::path root = MakeTempRoot("config");
+    const fs::path file = root / "nested" / "sdl2-config.ini";
+    WriteCoreConfig(config, file);
+    std::ifstream written(file);
+    std::stringstream content;
+    content << written.rdbuf();
+    CHECK(content.str() == text);
+    CHECK(!fs::exists(file.string() + ".tmp"));
+
+    Ps2CoreConfig native{};
+    native.backend = 1;
+    native.resolution_scale = 3.5;
+    CHECK(ps2_config_write(&native, file.c_str()) == PS2_ERROR_ARGUMENT);
+    native.resolution_scale = 1.0;
+    native.filter = 1;
+    native.gpu_accuracy = 1;
+    native.reactive_flushing = 1;
+    CHECK(ps2_config_write(&native, file.c_str()) == PS2_OK);
+    fs::remove_all(root);
+}
+
 }  // namespace
 
 int main() {
@@ -332,6 +382,7 @@ int main() {
     TestMods();
     TestSaves();
     TestCApi();
+    TestCoreConfig();
     TestSessionArguments();
     TestSessionLifecycle();
     CHECK(ps2_native_version() == PS2_NATIVE_VERSION);

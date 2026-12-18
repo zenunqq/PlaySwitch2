@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "PlaySwitch2/CoreConfig.hpp"
 #include "PlaySwitch2/EmulatorSession.hpp"
 #include "PlaySwitch2/GameLibrary.hpp"
 #include "PlaySwitch2/ModCatalog.hpp"
@@ -58,6 +59,9 @@ int32_t Guarded(Callable&& body) {
     } catch (const playswitch2::SaveError& error) {
         SetError(error.what());
         return PS2_ERROR_IO;
+    } catch (const playswitch2::ConfigError& error) {
+        SetError(error.what());
+        return PS2_ERROR_ARGUMENT;
     } catch (const playswitch2::SessionError& error) {
         SetError(error.what());
         return PS2_ERROR_IO;
@@ -276,6 +280,27 @@ int32_t ps2_session_stop(Ps2Session* session, uint32_t grace_ms, Ps2SessionStatu
 }
 
 void ps2_session_close(Ps2Session* session) { delete session; }
+
+int32_t ps2_config_write(const Ps2CoreConfig* config, const char* destination) {
+    if (config == nullptr || destination == nullptr) {
+        SetError("null argument");
+        return PS2_ERROR_ARGUMENT;
+    }
+    return Guarded([&] {
+        playswitch2::CoreConfig core;
+        core.backend = static_cast<playswitch2::RendererBackend>(config->backend);
+        core.resolution_scale = config->resolution_scale;
+        core.filter = static_cast<playswitch2::ScalingFilter>(config->filter);
+        core.async_shaders = config->async_shaders != 0;
+        core.gpu_accuracy = static_cast<playswitch2::GpuAccuracy>(config->gpu_accuracy);
+        core.cpu_accuracy = static_cast<playswitch2::CpuAccuracy>(config->cpu_accuracy);
+        core.dma_accuracy = static_cast<playswitch2::DmaAccuracy>(config->dma_accuracy);
+        core.reactive_flushing = config->reactive_flushing != 0;
+        core.docked = config->docked != 0;
+        playswitch2::WriteCoreConfig(core, destination);
+        return PS2_OK;
+    });
+}
 
 const char* ps2_last_error(void) { return g_last_error.c_str(); }
 

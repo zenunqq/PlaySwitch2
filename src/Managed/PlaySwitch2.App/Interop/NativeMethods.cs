@@ -45,6 +45,20 @@ internal static class NativeMethods
         public int SignalNumber;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct CoreConfigInfo
+    {
+        public int Backend;
+        public double ResolutionScale;
+        public int Filter;
+        public int AsyncShaders;
+        public int GpuAccuracy;
+        public int CpuAccuracy;
+        public int DmaAccuracy;
+        public int ReactiveFlushing;
+        public int Docked;
+    }
+
     internal const int StatusOk = 0;
     internal const uint ExpectedNativeVersion = 1;
 
@@ -120,6 +134,11 @@ internal static class NativeMethods
 
     [DllImport(Library, EntryPoint = "ps2_session_close", CallingConvention = CallingConvention.Cdecl)]
     internal static extern void SessionClose(IntPtr session);
+
+    [DllImport(Library, EntryPoint = "ps2_config_write", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int ConfigWrite(
+        in CoreConfigInfo config,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string destination);
 
     [DllImport(Library, EntryPoint = "ps2_last_error", CallingConvention = CallingConvention.Cdecl)]
     internal static extern IntPtr LastError();
