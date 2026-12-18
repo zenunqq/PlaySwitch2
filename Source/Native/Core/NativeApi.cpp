@@ -1,0 +1,203 @@
+#include "PlaySwitch2/NativeApi.h"
+
+#include <cstring>
+#include <exception>
+#include <new>
+#include <string>
+#include <vector>
+
+#include "PlaySwitch2/GameLibrary.hpp"
+#include "PlaySwitch2/ModCatalog.hpp"
+#include "PlaySwitch2/SaveManager.hpp"
+
+struct Ps2Library {
+    explicit Ps2Library(std::filesystem::path root) : library(std::move(root)) {}
+
+    void Refresh() {
+        library.Rescan();
+        path_cache.clear();
+        path_cache.reserve(library.Games().size());
+        for (const auto& game : library.Games()) path_cache.push_back(game.file_path.string());
+    }
+
+    playswitch2::GameLibrary library;
+    std::vector<std::string> path_cache;
+};
+
+struct Ps2ModList {
+    std::vector<playswitch2::ModPackage> packages;
+    std::vector<std::string> directory_cache;
+};
+
+namespace {
+
+thread_local std::string g_last_error;
+
+void SetError(const std::string& message) { g_last_error = message; }
+
+int32_t CopyOut(const std::string& value, char* buffer, size_t capacity) {
+    if (buffer == nullptr || capacity == 0) return PS2_OK;
+    if (value.size() + 1 > capacity) {
+        SetError("output buffer too small");
+        return PS2_ERROR_ARGUMENT;
+    }
+    std::memcpy(buffer, value.c_str(), value.size() + 1);
+    return PS2_OK;
+}
+
+template <typename Callable>
+int32_t Guarded(Callable&& body) {
+    try {
+        return body();
+    } catch (const playswitch2::SaveError& error) {
+        SetError(error.what());
+        return PS2_ERROR_IO;
+    } catch (const std::exception& error) {
+        SetError(error.what());
+        return PS2_ERROR_IO;
+    } catch (...) {
+        SetError("unknown native failure");
+        return PS2_ERROR_IO;
+    }
+}
+
+}  // namespace
+
+extern "C" {
+
+Ps2Library* ps2_library_open(const char* game_files_root) {
+    if (game_files_root == nullptr) {
+        SetError("game files root is null");
+        return nullptr;
+    }
+    try {
+        auto* handle = new Ps2Library(std::filesystem::path(game_files_root));
+        handle->Refresh();
+        return handle;
+    } catch (const std::exception& error) {
+        SetError(error.what());
+        return nullptr;
+    }
+}
+
+void ps2_library_close(Ps2Library* library) { delete library; }
+
+int32_t ps2_library_rescan(Ps2Library* library) {
+    if (library == nullptr) {
+        SetError("library handle is null");
+        return PS2_ERROR_ARGUMENT;
+    }
+    return Guarded([&] {
+        library->Refresh();
+        return PS2_OK;
+    });
+}
+
+uint32_t ps2_library_count(const Ps2Library* library) {
+    return library == nullptr ? 0u : static_cast<uint32_t>(library->library.Games().size());
+}
+
+int32_t ps2_library_get(const Ps2Library* library, uint32_t index, Ps2GameInfo* out_info) {
+    if (library == nullptr || out_info == nullptr) {
+        SetError("null argument");
+        return PS2_ERROR_ARGUMENT;
+    }
+    const auto& games = library->library.Games();
+    if (index >= games.size()) {
+        SetError("game index out of range");
+        return PS2_ERROR_INDEX;
+    }
+    const auto& game = games[index];
+    out_info->title_id = game.title_id.c_str();
+    out_info->display_name = game.display_name.c_str();
+    out_info->file_path = library->path_cache[index].c_str();
+    out_info->format = game.format == playswitch2::GameFormat::Nsp ? 0 : 1;
+    out_info->size_bytes = static_cast<uint64_t>(game.size_bytes);
+    out_info->update_count = static_cast<uint32_t>(game.update_files.size());
+    out_info->dlc_count = static_cast<uint32_t>(game.dlc_files.size());
+    return PS2_OK;
+}
+
+int32_t ps2_library_setup(const Ps2Library* library, Ps2SetupInfo* out_setup) {
+    if (library == nullptr || out_setup == nullptr) {
+        SetError("null argument");
+        return PS2_ERROR_ARGUMENT;
+    }
+    return Guarded([&] {
+        const auto setup = library->library.InspectSetup();
+        out_setup->key_files = static_cast<uint32_t>(setup.key_files);
+        out_setup->firmware_files = static_cast<uint32_t>(setup.firmware_files);
+        out_setup->game_files = static_cast<uint32_t>(setup.game_files);
+        return PS2_OK;
+    });
+}
+
+Ps2ModList* ps2_mods_open(const char* game_files_root, const char* title_id) {
+    if (game_files_root == nullptr || title_id == nullptr) {
+        SetError("null argument");
+        return nullptr;
+    }
+    try {
+        auto* list = new Ps2ModList();
+        list->packages = playswitch2::ModCatalog(std::filesystem::path(game_files_root)).ModsFor(title_id);
+        for (const auto& package : list->packages) list->directory_cache.push_back(package.directory.string());
+        return list;
+    } catch (const std::exception& error) {
+        SetError(error.what());
+        return nullptr;
+    }
+}
+
+void ps2_mods_close(Ps2ModList* mods) { delete mods; }
+
+uint32_t ps2_mods_count(const Ps2ModList* mods) {
+    return mods == nullptr ? 0u : static_cast<uint32_t>(mods->packages.size());
+}
+
+int32_t ps2_mods_get(const Ps2ModList* mods, uint32_t index, Ps2ModInfo* out_info) {
+    if (mods == nullptr || out_info == nullptr) {
+        SetError("null argument");
+        return PS2_ERROR_ARGUMENT;
+    }
+    if (index >= mods->packages.size()) {
+        SetError("mod index out of range");
+        return PS2_ERROR_INDEX;
+    }
+    const auto& package = mods->packages[index];
+    out_info->name = package.name.c_str();
+    out_info->directory = mods->directory_cache[index].c_str();
+    out_info->has_exefs = package.has_exefs ? 1 : 0;
+    out_info->has_romfs = package.has_romfs ? 1 : 0;
+    out_info->has_cheats = package.has_cheats ? 1 : 0;
+    return PS2_OK;
+}
+
+int32_t ps2_save_export(const char* game_files_root, const char* app_data_root, const char* title_id,
+                        const char* live_save_directory, char* out_path, size_t out_capacity) {
+    if (!game_files_root || !app_data_root || !title_id || !live_save_directory) {
+        SetError("null argument");
+        return PS2_ERROR_ARGUMENT;
+    }
+    return Guarded([&] {
+        playswitch2::SaveManager manager(game_files_root, app_data_root);
+        const auto destination = manager.ExportSave(title_id, live_save_directory);
+        return CopyOut(destination.string(), out_path, out_capacity);
+    });
+}
+
+int32_t ps2_save_import(const char* game_files_root, const char* app_data_root, const char* title_id,
+                        const char* live_save_directory, char* out_backup_path, size_t out_capacity) {
+    if (!game_files_root || !app_data_root || !title_id || !live_save_directory) {
+        SetError("null argument");
+        return PS2_ERROR_ARGUMENT;
+    }
+    return Guarded([&] {
+        playswitch2::SaveManager manager(game_files_root, app_data_root);
+        const auto backup = manager.ImportSave(title_id, live_save_directory);
+        return CopyOut(backup.string(), out_backup_path, out_capacity);
+    });
+}
+
+const char* ps2_last_error(void) { return g_last_error.c_str(); }
+
+}  // extern "C"

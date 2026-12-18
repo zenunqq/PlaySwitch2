@@ -1,0 +1,241 @@
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+
+#include "PlaySwitch2/GameLibrary.hpp"
+#include "PlaySwitch2/ModCatalog.hpp"
+#include "PlaySwitch2/NativeApi.h"
+#include "PlaySwitch2/SaveManager.hpp"
+
+namespace fs = std::filesystem;
+
+namespace {
+
+int g_failures = 0;
+
+void Check(bool condition, const char* expression, int line) {
+    if (!condition) {
+        ++g_failures;
+        std::cerr << "FAIL line " << line << ": " << expression << "\n";
+    }
+}
+
+#define CHECK(expr) Check((expr), #expr, __LINE__)
+
+void Touch(const fs::path& path, const std::string& content = "x") {
+    fs::create_directories(path.parent_path());
+    std::ofstream(path, std::ios::binary) << content;
+}
+
+fs::path MakeTempRoot(const std::string& name) {
+    const fs::path root = fs::temp_directory_path() / ("playswitch2-tests-" + name);
+    fs::remove_all(root);
+    fs::create_directories(root);
+    return root;
+}
+
+void TestTitleIdAndNames() {
+    using namespace playswitch2;
+    CHECK(ExtractTitleId("Game [0100ABCD12345000][v0].nsp") == std::optional<std::string>("0100ABCD12345000"));
+    CHECK(ExtractTitleId("game 0100abcd12345000.xci") == std::optional<std::string>("0100ABCD12345000"));
+    CHECK(!ExtractTitleId("no id here.nsp").has_value());
+    CHECK(!ExtractTitleId("x0100ABCD12345000.nsp").has_value());
+    CHECK(DeriveDisplayName("Super_Game  [0100ABCD12345000] (US).nsp") == "Super Game");
+    CHECK(DeriveDisplayName("[0100ABCD12345000].nsp") == "[0100ABCD12345000]");
+    CHECK(BaseTitleId("0100abcd12345800") == "0100ABCD12345000");
+}
+
+void TestLibraryScan() {
+    using namespace playswitch2;
+    const fs::path root = MakeTempRoot("library");
+    Touch(root / "keys" / "prod.keys");
+    Touch(root / "keys" / "notes.txt");
+    Touch(root / "firmware" / "a.nca");
+    Touch(root / "firmware" / "b.nca");
+    Touch(root / "roms" / "Zeta [0100AAAA00000000].nsp", "12345");
+    Touch(root / "roms" / "nested" / "alpha [0100BBBB00000000].XCI", "123");
+    Touch(root / "roms" / "readme.txt");
+    Touch(root / "updates" / "Zeta update [0100AAAA00000800].nsp");
+    Touch(root / "updates" / "Zeta dlc [0100AAAA00001001].nsp");
+    Touch(root / "updates" / "Other update [0100CCCC00000800].nsp");
+
+    GameLibrary library(root);
+    library.Rescan();
+    CHECK(library.Games().size() == 2);
+    CHECK(library.Games()[0].display_name == "alpha");
+    CHECK(library.Games()[0].format == GameFormat::Xci);
+    CHECK(library.Games()[0].size_bytes == 3);
+    CHECK(library.Games()[1].display_name == "Zeta");
+    CHECK(library.Games()[1].update_files.size() == 1);
+    CHECK(library.Games()[1].dlc_files.size() == 1);
+    CHECK(library.FindByTitleId("0100aaaa00000000") != nullptr);
+    CHECK(library.FindByTitleId("0100DDDD00000000") == nullptr);
+
+    const auto setup = library.InspectSetup();
+    CHECK(setup.key_files == 1);
+    CHECK(setup.firmware_files == 2);
+    CHECK(setup.game_files == 2);
+
+    GameLibrary empty(root / "missing");
+    empty.Rescan();
+    CHECK(empty.Games().empty());
+    fs::remove_all(root);
+}
+
+void TestMods() {
+    using namespace playswitch2;
+    const fs::path root = MakeTempRoot("mods");
+    const std::string id = "0100AAAA00000000";
+    Touch(root / "mods" / id / "FastPatch" / "exefs" / "60fps.pchtxt");
+    Touch(root / "mods" / id / "Textures" / "romfs" / "a" / "b.bin");
+    Touch(root / "mods" / id / "Cheats" / "cheats" / "ABCDEF.txt",
+          "[Infinite health]\n04000000 00112233 00000001\n\n[Max money]\n04000000 00445566 000F423F\n");
+    Touch(root / "mods" / id / "cheat_1.txt", "[Solo]\n00000000 00000000\n");
+    Touch(root / "mods" / id / "Empty" / "readme.txt");
+
+    ModCatalog catalog(root);
+    const auto mods = catalog.ModsFor("0100aaaa00000000");
+    CHECK(mods.size() == 4);
+
+    bool found_patch = false, found_romfs = false, found_cheats = false, found_solo = false;
+    for (const auto& mod : mods) {
+        if (mod.name == "FastPatch") found_patch = mod.has_exefs && !mod.has_romfs;
+        if (mod.name == "Textures") found_romfs = mod.has_romfs && !mod.has_exefs;
+        if (mod.name == "Cheats") found_cheats = mod.has_cheats && mod.cheat_files.size() == 1;
+        if (mod.name == "cheat_1") found_solo = mod.has_cheats;
+    }
+    CHECK(found_patch);
+    CHECK(found_romfs);
+    CHECK(found_cheats);
+    CHECK(found_solo);
+
+    const auto cheats = ParseCheatFile(root / "mods" / id / "Cheats" / "cheats" / "ABCDEF.txt");
+    CHECK(cheats.size() == 2);
+    CHECK(cheats[0].name == "Infinite health");
+    CHECK(cheats[0].code_lines.size() == 1);
+    CHECK(cheats[1].name == "Max money");
+    CHECK(catalog.ModsFor("0100ZZZZ00000000").empty());
+    fs::remove_all(root);
+}
+
+void TestSaves() {
+    using namespace playswitch2;
+    const fs::path root = MakeTempRoot("saves-games");
+    const fs::path data = MakeTempRoot("saves-data");
+    const fs::path live = MakeTempRoot("saves-live") / "save";
+    const std::string id = "0100AAAA00000000";
+
+    SaveManager manager(root, data);
+    bool threw = false;
+    try {
+        manager.ExportSave(id, live);
+    } catch (const SaveError&) {
+        threw = true;
+    }
+    CHECK(threw);
+
+    Touch(live / "slot0" / "data.bin", "original");
+    const fs::path exported = manager.ExportSave(id, live);
+    CHECK(fs::exists(exported / "slot0" / "data.bin"));
+
+    CHECK(!manager.HasImportableSave(id));
+    Touch(root / "save-import" / id / "slot0" / "data.bin", "imported");
+    CHECK(manager.HasImportableSave(id));
+
+    const fs::path backup = manager.ImportSave(id, live);
+    CHECK(!backup.empty());
+    std::ifstream backup_file(backup / "slot0" / "data.bin");
+    std::string backup_content;
+    std::getline(backup_file, backup_content);
+    CHECK(backup_content == "original");
+    std::ifstream live_file(live / "slot0" / "data.bin");
+    std::string live_content;
+    std::getline(live_file, live_content);
+    CHECK(live_content == "imported");
+
+    threw = false;
+    try {
+        manager.ExportSave("bad", live);
+    } catch (const SaveError&) {
+        threw = true;
+    }
+    CHECK(threw);
+
+    fs::remove_all(root);
+    fs::remove_all(data);
+    fs::remove_all(live.parent_path());
+}
+
+void TestCApi() {
+    const fs::path root = MakeTempRoot("capi");
+    const fs::path data = MakeTempRoot("capi-data");
+    const fs::path live = MakeTempRoot("capi-live") / "save";
+    const std::string root_text = root.string();
+    const std::string id = "0100AAAA00000000";
+
+    Touch(root / "roms" / "Game [0100AAAA00000000].nsp", "abcd");
+    Touch(root / "mods" / id / "Patch" / "exefs" / "a.ips");
+    Touch(live / "file.bin", "z");
+
+    Ps2Library* library = ps2_library_open(root_text.c_str());
+    CHECK(library != nullptr);
+    CHECK(ps2_library_count(library) == 1);
+    Ps2GameInfo info{};
+    CHECK(ps2_library_get(library, 0, &info) == PS2_OK);
+    CHECK(std::string(info.title_id) == id);
+    CHECK(std::string(info.display_name) == "Game");
+    CHECK(info.size_bytes == 4);
+    CHECK(info.format == 0);
+    CHECK(ps2_library_get(library, 5, &info) == PS2_ERROR_INDEX);
+    CHECK(ps2_library_get(nullptr, 0, &info) == PS2_ERROR_ARGUMENT);
+    Ps2SetupInfo setup{};
+    CHECK(ps2_library_setup(library, &setup) == PS2_OK);
+    CHECK(setup.game_files == 1);
+    CHECK(ps2_library_rescan(library) == PS2_OK);
+    ps2_library_close(library);
+
+    Ps2ModList* mods = ps2_mods_open(root_text.c_str(), id.c_str());
+    CHECK(mods != nullptr);
+    CHECK(ps2_mods_count(mods) == 1);
+    Ps2ModInfo mod{};
+    CHECK(ps2_mods_get(mods, 0, &mod) == PS2_OK);
+    CHECK(std::string(mod.name) == "Patch");
+    CHECK(mod.has_exefs == 1);
+    ps2_mods_close(mods);
+
+    char buffer[4096];
+    const std::string data_text = data.string();
+    const std::string live_text = live.string();
+    CHECK(ps2_save_export(root_text.c_str(), data_text.c_str(), id.c_str(), live_text.c_str(), buffer,
+                          sizeof(buffer)) == PS2_OK);
+    CHECK(fs::exists(fs::path(buffer) / "file.bin"));
+    char tiny[2];
+    CHECK(ps2_save_export(root_text.c_str(), data_text.c_str(), id.c_str(), live_text.c_str(), tiny,
+                          sizeof(tiny)) == PS2_ERROR_ARGUMENT);
+    CHECK(ps2_save_import(root_text.c_str(), data_text.c_str(), id.c_str(), live_text.c_str(), buffer,
+                          sizeof(buffer)) == PS2_ERROR_IO);
+    CHECK(std::string(ps2_last_error()).find("nothing to import") != std::string::npos);
+
+    fs::remove_all(root);
+    fs::remove_all(data);
+    fs::remove_all(live.parent_path());
+}
+
+}  // namespace
+
+int main() {
+    TestTitleIdAndNames();
+    TestLibraryScan();
+    TestMods();
+    TestSaves();
+    TestCApi();
+    if (g_failures != 0) {
+        std::cerr << g_failures << " check(s) failed\n";
+        return EXIT_FAILURE;
+    }
+    std::cout << "all native tests passed\n";
+    return EXIT_SUCCESS;
+}

@@ -1,0 +1,77 @@
+#ifndef PLAYSWITCH2_NATIVE_API_H
+#define PLAYSWITCH2_NATIVE_API_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#if defined(_WIN32)
+#define PS2_API __declspec(dllexport)
+#else
+#define PS2_API __attribute__((visibility("default")))
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct Ps2Library Ps2Library;
+
+typedef struct Ps2GameInfo {
+    const char* title_id;
+    const char* display_name;
+    const char* file_path;
+    int32_t format;
+    uint64_t size_bytes;
+    uint32_t update_count;
+    uint32_t dlc_count;
+} Ps2GameInfo;
+
+typedef struct Ps2SetupInfo {
+    uint32_t key_files;
+    uint32_t firmware_files;
+    uint32_t game_files;
+} Ps2SetupInfo;
+
+typedef struct Ps2ModInfo {
+    const char* name;
+    const char* directory;
+    int32_t has_exefs;
+    int32_t has_romfs;
+    int32_t has_cheats;
+} Ps2ModInfo;
+
+typedef struct Ps2ModList Ps2ModList;
+
+enum Ps2Status {
+    PS2_OK = 0,
+    PS2_ERROR_ARGUMENT = 1,
+    PS2_ERROR_IO = 2,
+    PS2_ERROR_INDEX = 3
+};
+
+PS2_API Ps2Library* ps2_library_open(const char* game_files_root);
+PS2_API void ps2_library_close(Ps2Library* library);
+PS2_API int32_t ps2_library_rescan(Ps2Library* library);
+PS2_API uint32_t ps2_library_count(const Ps2Library* library);
+PS2_API int32_t ps2_library_get(const Ps2Library* library, uint32_t index, Ps2GameInfo* out_info);
+PS2_API int32_t ps2_library_setup(const Ps2Library* library, Ps2SetupInfo* out_setup);
+
+PS2_API Ps2ModList* ps2_mods_open(const char* game_files_root, const char* title_id);
+PS2_API void ps2_mods_close(Ps2ModList* mods);
+PS2_API uint32_t ps2_mods_count(const Ps2ModList* mods);
+PS2_API int32_t ps2_mods_get(const Ps2ModList* mods, uint32_t index, Ps2ModInfo* out_info);
+
+PS2_API int32_t ps2_save_export(const char* game_files_root, const char* app_data_root,
+                                const char* title_id, const char* live_save_directory,
+                                char* out_path, size_t out_capacity);
+PS2_API int32_t ps2_save_import(const char* game_files_root, const char* app_data_root,
+                                const char* title_id, const char* live_save_directory,
+                                char* out_backup_path, size_t out_capacity);
+
+PS2_API const char* ps2_last_error(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif
