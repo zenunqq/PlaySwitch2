@@ -52,6 +52,25 @@ try
             Console.WriteLine(backup is null ? "imported (nothing to back up)" : $"imported, previous save backed up to {backup}");
             break;
         }
+        case "buttons":
+        {
+            var mapping = ButtonMappingService.ParseOrDefault(profiles.Active.ButtonMapping);
+            if (args.Length == 3)
+            {
+                if (!Enum.TryParse<GameButton>(args[1], ignoreCase: true, out var gameButton) ||
+                    !Enum.TryParse<PadButton>(args[2], ignoreCase: true, out var padButton))
+                {
+                    Console.Error.WriteLine("Unknown button name.");
+                    return 2;
+                }
+
+                mapping = mapping.Assign(gameButton, padButton);
+                profiles.Active.ButtonMapping = mapping.Serialize();
+            }
+
+            Console.WriteLine(mapping.Serialize().Replace(';', '\n'));
+            break;
+        }
         case "launch" when args.Length > 1:
         {
             var game = library.GetGames().FirstOrDefault(candidate =>
@@ -97,7 +116,7 @@ try
             }
         }
         default:
-            Console.Error.WriteLine("usage: PlaySwitch2 [list | setup | mods <titleId> | export <titleId> <saveDir> | import <titleId> <saveDir> | launch <titleId|file>]");
+            Console.Error.WriteLine("usage: PlaySwitch2 [list | setup | mods <titleId> | export <titleId> <saveDir> | import <titleId> <saveDir> | launch <titleId|file> | buttons [<gameButton> <padButton>]]");
             return 2;
     }
 

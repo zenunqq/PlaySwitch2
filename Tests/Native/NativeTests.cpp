@@ -2,18 +2,21 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <algorithm>
 #include <chrono>
 #include <iostream>
 #include <sstream>
 #include <string>
 #include <sys/stat.h>
 
+#include "PlaySwitch2/ButtonMapping.hpp"
 #include "PlaySwitch2/CoreConfig.hpp"
 #include "PlaySwitch2/EmulatorSession.hpp"
 #include "PlaySwitch2/GameLibrary.hpp"
 #include "PlaySwitch2/ModCatalog.hpp"
 #include "PlaySwitch2/NativeApi.h"
 #include "PlaySwitch2/SaveManager.hpp"
+#include "PlaySwitch2/StorageLayout.hpp"
 
 namespace fs = std::filesystem;
 
@@ -374,6 +377,92 @@ void TestCoreConfig() {
     fs::remove_all(root);
 }
 
+void TestButtonMapping() {
+    using namespace playswitch2;
+    const ButtonMapping base = ButtonMapping::Default();
+    CHECK(base.PadFor(GameButton::A) == PadButton::Circle);
+    CHECK(base.PadFor(GameButton::B) == PadButton::Cross);
+    CHECK(base.PadFor(GameButton::Minus) == PadButton::Touchpad);
+    CHECK(base.GameFor(PadButton::Create) == std::nullopt);
+    CHECK(base.GameFor(PadButton::L1) == std::optional<GameButton>(GameButton::L));
+
+    const ButtonMapping swapped = base.Assign(GameButton::A, PadButton::Cross);
+    CHECK(swapped.PadFor(GameButton::A) == PadButton::Cross);
+    CHECK(swapped.PadFor(GameButton::B) == PadButton::Circle);
+    CHECK(base.PadFor(GameButton::A) == PadButton::Circle);
+
+    const ButtonMapping freed = base.Assign(GameButton::Minus, PadButton::Create);
+    CHECK(freed.PadFor(GameButton::Minus) == PadButton::Create);
+    CHECK(freed.GameFor(PadButton::Touchpad) == std::nullopt);
+    CHECK(base.Assign(GameButton::A, PadButton::Circle) == base);
+
+    const std::string text = swapped.Serialize();
+    CHECK(text.rfind("a=cross;b=circle;", 0) == 0);
+    CHECK(ButtonMapping::Parse(text) == swapped);
+    CHECK(ButtonMapping::Parse(" A = Cross ;" + text.substr(text.find(';') + 1)) == swapped);
+
+    auto fails = [](const std::string& input) {
+        try {
+            ButtonMapping::Parse(input);
+        } catch (const MappingError&) {
+            return true;
+        }
+        return false;
+    };
+    CHECK(fails(""));
+    CHECK(fails("a=cross"));
+    CHECK(fails(base.Serialize() + ";a=cross"));
+    CHECK(fails("a=nope;" + text.substr(text.find(';') + 1)));
+    CHECK(fails("a=circle;b=circle;" + text.substr(text.find(';', text.find(';') + 1) + 1)));
+    CHECK(fails("q=cross;" + text.substr(text.find(';') + 1)));
+
+    int32_t pads[kGameButtonCount];
+    CHECK(ps2_mapping_default(pads, kGameButtonCount) == PS2_OK);
+    CHECK(ps2_mapping_validate(pads, kGameButtonCount) == PS2_OK);
+    CHECK(ps2_mapping_assign(pads, kGameButtonCount, 0, 0) == PS2_OK);
+    CHECK(pads[0] == 0 && pads[1] == 1);
+    CHECK(ps2_mapping_assign(pads, kGameButtonCount, 99, 0) == PS2_ERROR_INDEX);
+    char buffer[512];
+    CHECK(ps2_mapping_serialize(pads, kGameButtonCount, buffer, sizeof(buffer)) == PS2_OK);
+    int32_t parsed[kGameButtonCount];
+    CHECK(ps2_mapping_parse(buffer, parsed, kGameButtonCount) == PS2_OK);
+    CHECK(std::equal(std::begin(pads), std::end(pads), std::begin(parsed)));
+    pads[1] = pads[0];
+    CHECK(ps2_mapping_validate(pads, kGameButtonCount) == PS2_ERROR_ARGUMENT);
+    CHECK(ps2_mapping_parse("a=cross", parsed, kGameButtonCount) == PS2_ERROR_ARGUMENT);
+}
+
+void TestStorageLayout() {
+    using namespace playswitch2;
+    CHECK(IsValidDataRoot("/data/playswitch2"));
+    CHECK(IsValidDataRoot("/"));
+    CHECK(!IsValidDataRoot(""));
+    CHECK(!IsValidDataRoot("relative/path"));
+    CHECK(!IsValidDataRoot("/data/"));
+    CHECK(!IsValidDataRoot("/data/../etc"));
+    CHECK(!IsValidDataRoot("/data//x"));
+    CHECK(!IsValidDataRoot("/data/./x"));
+    CHECK(!IsValidDataRoot("/data/back\\slash"));
+
+    bool threw = false;
+    try {
+        StorageLayout bad("data");
+    } catch (const std::invalid_argument&) {
+        threw = true;
+    }
+    CHECK(threw);
+
+    const fs::path root = MakeTempRoot("storage");
+    StorageLayout layout(root / "ps2");
+    CHECK(layout.SettingsFile() == root / "ps2" / "config" / "playswitch2.json");
+    layout.EnsureCreated();
+    CHECK(fs::is_directory(layout.CoreConfigDirectory()));
+    CHECK(fs::is_directory(layout.LogsDirectory()));
+    CHECK(fs::is_directory(layout.BackupDirectory()));
+    layout.EnsureCreated();
+    fs::remove_all(root);
+}
+
 }  // namespace
 
 int main() {
@@ -382,6 +471,8 @@ int main() {
     TestMods();
     TestSaves();
     TestCApi();
+    TestButtonMapping();
+    TestStorageLayout();
     TestCoreConfig();
     TestSessionArguments();
     TestSessionLifecycle();

@@ -1,12 +1,15 @@
 #include "PlaySwitch2/NativeApi.h"
 
+#include <array>
 #include <cstring>
 #include <exception>
 #include <new>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "PlaySwitch2/ButtonMapping.hpp"
 #include "PlaySwitch2/CoreConfig.hpp"
 #include "PlaySwitch2/EmulatorSession.hpp"
 #include "PlaySwitch2/GameLibrary.hpp"
@@ -59,6 +62,9 @@ int32_t Guarded(Callable&& body) {
     } catch (const playswitch2::SaveError& error) {
         SetError(error.what());
         return PS2_ERROR_IO;
+    } catch (const playswitch2::MappingError& error) {
+        SetError(error.what());
+        return PS2_ERROR_ARGUMENT;
     } catch (const playswitch2::ConfigError& error) {
         SetError(error.what());
         return PS2_ERROR_ARGUMENT;
@@ -79,6 +85,31 @@ void FillStatus(const playswitch2::SessionStatus& status, Ps2SessionStatus* out)
     out->state = static_cast<int32_t>(status.state);
     out->exit_code = status.exit_code;
     out->signal_number = status.signal_number;
+}
+
+std::optional<playswitch2::ButtonMapping> MappingFromArray(const int32_t* pads, size_t count) {
+    if (pads == nullptr || count != static_cast<size_t>(playswitch2::kGameButtonCount)) {
+        SetError("mapping needs one entry per game button");
+        return std::nullopt;
+    }
+    std::array<bool, playswitch2::kPadButtonCount> used{};
+    auto mapping = playswitch2::ButtonMapping::Default();
+    for (int game = 0; game < playswitch2::kGameButtonCount; ++game) {
+        const int32_t pad = pads[game];
+        if (pad < 0 || pad >= playswitch2::kPadButtonCount || used[static_cast<size_t>(pad)]) {
+            SetError("mapping is not a valid one-to-one assignment");
+            return std::nullopt;
+        }
+        used[static_cast<size_t>(pad)] = true;
+        mapping = mapping.Assign(static_cast<playswitch2::GameButton>(game), static_cast<playswitch2::PadButton>(pad));
+    }
+    return mapping;
+}
+
+void MappingToArray(const playswitch2::ButtonMapping& mapping, int32_t* pads) {
+    for (int game = 0; game < playswitch2::kGameButtonCount; ++game) {
+        pads[game] = static_cast<int32_t>(mapping.PadFor(static_cast<playswitch2::GameButton>(game)));
+    }
 }
 
 }  // namespace
@@ -298,6 +329,50 @@ int32_t ps2_config_write(const Ps2CoreConfig* config, const char* destination) {
         core.reactive_flushing = config->reactive_flushing != 0;
         core.docked = config->docked != 0;
         playswitch2::WriteCoreConfig(core, destination);
+        return PS2_OK;
+    });
+}
+
+int32_t ps2_mapping_default(int32_t* out_pads, size_t count) {
+    if (out_pads == nullptr || count != static_cast<size_t>(playswitch2::kGameButtonCount)) {
+        SetError("mapping needs one entry per game button");
+        return PS2_ERROR_ARGUMENT;
+    }
+    MappingToArray(playswitch2::ButtonMapping::Default(), out_pads);
+    return PS2_OK;
+}
+
+int32_t ps2_mapping_assign(int32_t* pads, size_t count, int32_t game_button, int32_t pad_button) {
+    const auto mapping = MappingFromArray(pads, count);
+    if (!mapping) return PS2_ERROR_ARGUMENT;
+    if (game_button < 0 || game_button >= playswitch2::kGameButtonCount || pad_button < 0 ||
+        pad_button >= playswitch2::kPadButtonCount) {
+        SetError("button index out of range");
+        return PS2_ERROR_INDEX;
+    }
+    MappingToArray(mapping->Assign(static_cast<playswitch2::GameButton>(game_button),
+                                   static_cast<playswitch2::PadButton>(pad_button)),
+                   pads);
+    return PS2_OK;
+}
+
+int32_t ps2_mapping_validate(const int32_t* pads, size_t count) {
+    return MappingFromArray(pads, count) ? PS2_OK : PS2_ERROR_ARGUMENT;
+}
+
+int32_t ps2_mapping_serialize(const int32_t* pads, size_t count, char* out_text, size_t out_capacity) {
+    const auto mapping = MappingFromArray(pads, count);
+    if (!mapping) return PS2_ERROR_ARGUMENT;
+    return Guarded([&] { return CopyOut(mapping->Serialize(), out_text, out_capacity); });
+}
+
+int32_t ps2_mapping_parse(const char* text, int32_t* out_pads, size_t count) {
+    if (text == nullptr || out_pads == nullptr || count != static_cast<size_t>(playswitch2::kGameButtonCount)) {
+        SetError("invalid mapping arguments");
+        return PS2_ERROR_ARGUMENT;
+    }
+    return Guarded([&] {
+        MappingToArray(playswitch2::ButtonMapping::Parse(text), out_pads);
         return PS2_OK;
     });
 }

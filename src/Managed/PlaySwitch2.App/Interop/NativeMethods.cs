@@ -140,6 +140,24 @@ internal static class NativeMethods
         in CoreConfigInfo config,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string destination);
 
+    [DllImport(Library, EntryPoint = "ps2_mapping_default", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int MappingDefault([Out] int[] pads, nuint count);
+
+    [DllImport(Library, EntryPoint = "ps2_mapping_assign", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int MappingAssign([In, Out] int[] pads, nuint count, int gameButton, int padButton);
+
+    [DllImport(Library, EntryPoint = "ps2_mapping_validate", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int MappingValidate([In] int[] pads, nuint count);
+
+    [DllImport(Library, EntryPoint = "ps2_mapping_serialize", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int MappingSerialize([In] int[] pads, nuint count, byte[] outText, nuint outCapacity);
+
+    [DllImport(Library, EntryPoint = "ps2_mapping_parse", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int MappingParse(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string text,
+        [Out] int[] pads,
+        nuint count);
+
     [DllImport(Library, EntryPoint = "ps2_last_error", CallingConvention = CallingConvention.Cdecl)]
     internal static extern IntPtr LastError();
 

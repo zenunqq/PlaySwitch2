@@ -86,6 +86,7 @@ public sealed class Profile
     [JsonPropertyName("name")] public string Name { get; set; } = "Player 1";
     [JsonPropertyName("video")] public VideoSettings Video { get; set; } = VideoSettings.Defaults();
     [JsonPropertyName("performance")] public PerformanceSettings Performance { get; set; } = PerformanceSettings.Defaults();
+    [JsonPropertyName("button_mapping")] public string? ButtonMapping { get; set; }
     [JsonPropertyName("games")] public Dictionary<string, GameOverrides> Games { get; set; } = new();
     [JsonPropertyName("recent")] public List<string> RecentlyPlayed { get; set; } = new();
 }

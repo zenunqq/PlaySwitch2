@@ -12,10 +12,12 @@ option(PLAYSWITCH2_BUILD_TESTS "Build native tests" ON)
 
 add_library(PlaySwitch2Core STATIC
     src/Native/Core/GameLibrary.cpp
+    src/Native/Core/ButtonMapping.cpp
     src/Native/Core/CoreConfig.cpp
     src/Native/Core/EmulatorSession.cpp
     src/Native/Core/ModCatalog.cpp
     src/Native/Core/SaveManager.cpp
+    src/Native/Core/StorageLayout.cpp
 )
 target_include_directories(PlaySwitch2Core PUBLIC src/Native/Include)
 
