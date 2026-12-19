@@ -59,7 +59,19 @@ internal static class NativeMethods
         public int Docked;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TrimResultInfo
+    {
+        public ulong FilesRemoved;
+        public ulong BytesRemoved;
+        public ulong BytesRemaining;
+    }
+
     internal const int StatusOk = 0;
+    internal const int UpdateUpToDate = 0;
+    internal const int UpdateAvailable = 1;
+    internal const int UpdateBadInstalled = 2;
+    internal const int UpdateBadAvailable = 3;
     internal const uint ExpectedNativeVersion = 1;
 
     [DllImport(Library, EntryPoint = "ps2_native_version", CallingConvention = CallingConvention.Cdecl)]
@@ -157,6 +169,18 @@ internal static class NativeMethods
         [MarshalAs(UnmanagedType.LPUTF8Str)] string text,
         [Out] int[] pads,
         nuint count);
+
+    [DllImport(Library, EntryPoint = "ps2_update_decide", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int UpdateDecide(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string installed,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string available);
+
+    [DllImport(Library, EntryPoint = "ps2_cache_trim", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int CacheTrim(
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string directory,
+        ulong budgetBytes,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string? extension,
+        out TrimResultInfo result);
 
     [DllImport(Library, EntryPoint = "ps2_last_error", CallingConvention = CallingConvention.Cdecl)]
     internal static extern IntPtr LastError();

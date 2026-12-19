@@ -10,6 +10,8 @@
 #include <sys/stat.h>
 
 #include "PlaySwitch2/ButtonMapping.hpp"
+#include "PlaySwitch2/CacheTrimmer.hpp"
+#include "PlaySwitch2/ContentVersion.hpp"
 #include "PlaySwitch2/CoreConfig.hpp"
 #include "PlaySwitch2/EmulatorSession.hpp"
 #include "PlaySwitch2/GameLibrary.hpp"
@@ -463,6 +465,63 @@ void TestStorageLayout() {
     fs::remove_all(root);
 }
 
+void TestContentVersion() {
+    using namespace playswitch2;
+    const auto parsed = ParseContentVersion("01.000.040");
+    CHECK(parsed.has_value());
+    CHECK(parsed->parts[0] == 1 && parsed->parts[1] == 0 && parsed->parts[2] == 40);
+    CHECK(parsed->ToString() == "01.000.040");
+    for (const char* bad : {"", "v1.000.040", "1.0.40", "01.000", "01.000.040.1", "01.000.04x", "01..040", "01.000.0400"}) {
+        CHECK(!ParseContentVersion(bad).has_value());
+    }
+    CHECK(DecideUpdate("01.000.040", "01.000.050") == UpdateDecision::Available);
+    CHECK(DecideUpdate("01.000.990", "01.001.000") == UpdateDecision::Available);
+    CHECK(DecideUpdate("01.999.999", "02.000.000") == UpdateDecision::Available);
+    CHECK(DecideUpdate("01.000.040", "01.000.040") == UpdateDecision::UpToDate);
+    CHECK(DecideUpdate("01.000.050", "01.000.040") == UpdateDecision::UpToDate);
+    CHECK(DecideUpdate("development", "01.000.040") == UpdateDecision::BadInstalledVersion);
+    CHECK(DecideUpdate("01.000.040", "latest") == UpdateDecision::BadAvailableVersion);
+    CHECK(ps2_update_decide("01.000.040", "01.000.050") == PS2_UPDATE_AVAILABLE);
+    CHECK(ps2_update_decide("x", "01.000.050") == PS2_UPDATE_BAD_INSTALLED);
+    CHECK(ps2_update_decide(nullptr, "01.000.050") == PS2_ERROR_ARGUMENT);
+}
+
+void TestCacheTrimmer() {
+    using namespace playswitch2;
+    const fs::path root = MakeTempRoot("cache");
+    const auto base = fs::file_time_type::clock::now();
+    const std::string chunk(100, 'x');
+    for (int index = 0; index < 5; ++index) {
+        const fs::path file = root / ("shader" + std::to_string(index) + ".bin");
+        Touch(file, chunk);
+        fs::last_write_time(file, base - std::chrono::hours(10 - index));
+    }
+    Touch(root / "notes.txt", chunk);
+    fs::create_directories(root / "nested.bin");
+
+    const TrimResult none = TrimCache(root, 1000);
+    CHECK(none.files_removed == 0 && none.bytes_remaining == 500);
+
+    const TrimResult trimmed = TrimCache(root, 250);
+    CHECK(trimmed.files_removed == 3);
+    CHECK(trimmed.bytes_removed == 300);
+    CHECK(trimmed.bytes_remaining == 200);
+    CHECK(!fs::exists(root / "shader0.bin"));
+    CHECK(!fs::exists(root / "shader2.bin"));
+    CHECK(fs::exists(root / "shader3.bin"));
+    CHECK(fs::exists(root / "shader4.bin"));
+    CHECK(fs::exists(root / "notes.txt"));
+    CHECK(fs::is_directory(root / "nested.bin"));
+
+    CHECK(TrimCache(root / "missing", 0).files_removed == 0);
+
+    Ps2TrimResult native{};
+    CHECK(ps2_cache_trim(root.c_str(), 0, nullptr, &native) == PS2_OK);
+    CHECK(native.files_removed == 2 && native.bytes_remaining == 0);
+    CHECK(ps2_cache_trim(nullptr, 0, nullptr, &native) == PS2_ERROR_ARGUMENT);
+    fs::remove_all(root);
+}
+
 }  // namespace
 
 int main() {
@@ -471,6 +530,8 @@ int main() {
     TestMods();
     TestSaves();
     TestCApi();
+    TestContentVersion();
+    TestCacheTrimmer();
     TestButtonMapping();
     TestStorageLayout();
     TestCoreConfig();

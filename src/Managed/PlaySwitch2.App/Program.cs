@@ -52,6 +52,21 @@ try
             Console.WriteLine(backup is null ? "imported (nothing to back up)" : $"imported, previous save backed up to {backup}");
             break;
         }
+        case "update":
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+            var report = await new UpdateChecker(http, settings.UpdateFeedUrl, settings.InstalledVersion).CheckAsync();
+            Console.WriteLine(report.State == UpdateState.Available
+                ? $"update available: {report.AvailableVersion} ({report.ReleaseName}) {report.Page}"
+                : report.State.ToString());
+            break;
+        }
+        case "trim-cache" when args.Length > 1:
+        {
+            var trimmed = new CacheService().Trim(args[1], settings.CacheBudgetBytes);
+            Console.WriteLine($"removed {trimmed.FilesRemoved} files ({trimmed.BytesRemoved} bytes), {trimmed.BytesRemaining} bytes remain");
+            break;
+        }
         case "buttons":
         {
             var mapping = ButtonMappingService.ParseOrDefault(profiles.Active.ButtonMapping);
@@ -116,7 +131,7 @@ try
             }
         }
         default:
-            Console.Error.WriteLine("usage: PlaySwitch2 [list | setup | mods <titleId> | export <titleId> <saveDir> | import <titleId> <saveDir> | launch <titleId|file> | buttons [<gameButton> <padButton>]]");
+            Console.Error.WriteLine("usage: PlaySwitch2 [list | setup | mods <titleId> | export <titleId> <saveDir> | import <titleId> <saveDir> | launch <titleId|file> | buttons [<gameButton> <padButton>] | update | trim-cache <dir>]");
             return 2;
     }
 

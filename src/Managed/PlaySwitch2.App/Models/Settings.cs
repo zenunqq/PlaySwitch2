@@ -97,6 +97,9 @@ public sealed class AppSettings
 
     [JsonPropertyName("version")] public int Version { get; set; } = 1;
     [JsonPropertyName("core_executable")] public string CoreExecutable { get; set; } = "/data/playswitch2/core/yuzu-cmd";
+    [JsonPropertyName("installed_version")] public string InstalledVersion { get; set; } = "01.000.000";
+    [JsonPropertyName("update_feed_url")] public string UpdateFeedUrl { get; set; } = string.Empty;
+    [JsonPropertyName("cache_budget_bytes")] public ulong CacheBudgetBytes { get; set; } = 64UL * 1024 * 1024;
     [JsonPropertyName("game_files_root")] public string GameFilesRoot { get; set; } = "/data/playswitch2";
     [JsonPropertyName("active_profile")] public string ActiveProfileId { get; set; } = string.Empty;
     [JsonPropertyName("profiles")] public List<Profile> Profiles { get; set; } = new();

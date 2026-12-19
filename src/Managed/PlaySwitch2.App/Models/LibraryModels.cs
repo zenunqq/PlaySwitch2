@@ -39,3 +39,15 @@ public sealed record SessionStatus(SessionState State, int ExitCode, int SignalN
 {
     public bool IsRunning => State == SessionState.Running;
 }
+
+public enum UpdateState
+{
+    Disabled,
+    UpToDate,
+    Available,
+    Unknown
+}
+
+public sealed record UpdateReport(UpdateState State, string? AvailableVersion, string? ReleaseName, string? Page);
+
+public sealed record CacheTrimReport(ulong FilesRemoved, ulong BytesRemoved, ulong BytesRemaining);

@@ -10,6 +10,8 @@
 #include <vector>
 
 #include "PlaySwitch2/ButtonMapping.hpp"
+#include "PlaySwitch2/CacheTrimmer.hpp"
+#include "PlaySwitch2/ContentVersion.hpp"
 #include "PlaySwitch2/CoreConfig.hpp"
 #include "PlaySwitch2/EmulatorSession.hpp"
 #include "PlaySwitch2/GameLibrary.hpp"
@@ -373,6 +375,36 @@ int32_t ps2_mapping_parse(const char* text, int32_t* out_pads, size_t count) {
     }
     return Guarded([&] {
         MappingToArray(playswitch2::ButtonMapping::Parse(text), out_pads);
+        return PS2_OK;
+    });
+}
+
+int32_t ps2_update_decide(const char* installed, const char* available) {
+    if (installed == nullptr || available == nullptr) {
+        SetError("null argument");
+        return PS2_ERROR_ARGUMENT;
+    }
+    switch (playswitch2::DecideUpdate(installed, available)) {
+        case playswitch2::UpdateDecision::UpToDate: return PS2_UPDATE_UP_TO_DATE;
+        case playswitch2::UpdateDecision::Available: return PS2_UPDATE_AVAILABLE;
+        case playswitch2::UpdateDecision::BadInstalledVersion: return PS2_UPDATE_BAD_INSTALLED;
+        case playswitch2::UpdateDecision::BadAvailableVersion: return PS2_UPDATE_BAD_AVAILABLE;
+    }
+    return PS2_ERROR_ARGUMENT;
+}
+
+int32_t ps2_cache_trim(const char* directory, uint64_t budget_bytes, const char* extension,
+                       Ps2TrimResult* out_result) {
+    if (directory == nullptr || out_result == nullptr) {
+        SetError("null argument");
+        return PS2_ERROR_ARGUMENT;
+    }
+    return Guarded([&] {
+        const auto result = playswitch2::TrimCache(directory, static_cast<std::uintmax_t>(budget_bytes),
+                                                   extension != nullptr ? extension : ".bin");
+        out_result->files_removed = result.files_removed;
+        out_result->bytes_removed = result.bytes_removed;
+        out_result->bytes_remaining = result.bytes_remaining;
         return PS2_OK;
     });
 }

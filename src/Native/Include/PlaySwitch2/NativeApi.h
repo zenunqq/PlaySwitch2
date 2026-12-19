@@ -111,6 +111,23 @@ PS2_API int32_t ps2_mapping_validate(const int32_t* pads, size_t count);
 PS2_API int32_t ps2_mapping_serialize(const int32_t* pads, size_t count, char* out_text, size_t out_capacity);
 PS2_API int32_t ps2_mapping_parse(const char* text, int32_t* out_pads, size_t count);
 
+enum Ps2UpdateDecision {
+    PS2_UPDATE_UP_TO_DATE = 0,
+    PS2_UPDATE_AVAILABLE = 1,
+    PS2_UPDATE_BAD_INSTALLED = 2,
+    PS2_UPDATE_BAD_AVAILABLE = 3
+};
+
+typedef struct Ps2TrimResult {
+    uint64_t files_removed;
+    uint64_t bytes_removed;
+    uint64_t bytes_remaining;
+} Ps2TrimResult;
+
+PS2_API int32_t ps2_update_decide(const char* installed, const char* available);
+PS2_API int32_t ps2_cache_trim(const char* directory, uint64_t budget_bytes, const char* extension,
+                               Ps2TrimResult* out_result);
+
 PS2_API const char* ps2_last_error(void);
 PS2_API uint32_t ps2_native_version(void);
 
