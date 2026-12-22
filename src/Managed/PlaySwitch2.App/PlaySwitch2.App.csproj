@@ -12,4 +12,8 @@
     <AssemblyName>PlaySwitch2</AssemblyName>
   </PropertyGroup>
 
+  <ItemGroup>
+    <None Include="../../../Build/Output/*playswitch2native.*" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

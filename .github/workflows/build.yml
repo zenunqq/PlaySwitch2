@@ -1,0 +1,22 @@
+name: build
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: cmake -S . -B Build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build Build -j"$(nproc)"
+      - run: ctest --test-dir Build --output-on-failure
+      - run: dotnet build src/Managed/PlaySwitch2.sln
+      - run: Tests/Integration/smoke.sh

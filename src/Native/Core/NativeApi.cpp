@@ -3,6 +3,7 @@
 #include <array>
 #include <cstring>
 #include <exception>
+#include <memory>
 #include <new>
 #include <optional>
 #include <string>
@@ -22,10 +23,13 @@ struct Ps2Library {
     explicit Ps2Library(std::filesystem::path root) : library(std::move(root)) {}
 
     void Refresh() {
-        library.Rescan();
-        path_cache.clear();
-        path_cache.reserve(library.Games().size());
-        for (const auto& game : library.Games()) path_cache.push_back(game.file_path.string());
+        playswitch2::GameLibrary scanned(library.Root());
+        scanned.Rescan();
+        std::vector<std::string> paths;
+        paths.reserve(scanned.Games().size());
+        for (const auto& game : scanned.Games()) paths.push_back(game.file_path.string());
+        library = std::move(scanned);
+        path_cache = std::move(paths);
     }
 
     playswitch2::GameLibrary library;
@@ -124,9 +128,9 @@ Ps2Library* ps2_library_open(const char* game_files_root) {
         return nullptr;
     }
     try {
-        auto* handle = new Ps2Library(std::filesystem::path(game_files_root));
+        auto handle = std::make_unique<Ps2Library>(std::filesystem::path(game_files_root));
         handle->Refresh();
-        return handle;
+        return handle.release();
     } catch (const std::exception& error) {
         SetError(error.what());
         return nullptr;
@@ -191,10 +195,10 @@ Ps2ModList* ps2_mods_open(const char* game_files_root, const char* title_id) {
         return nullptr;
     }
     try {
-        auto* list = new Ps2ModList();
+        auto list = std::make_unique<Ps2ModList>();
         list->packages = playswitch2::ModCatalog(std::filesystem::path(game_files_root)).ModsFor(title_id);
         for (const auto& package : list->packages) list->directory_cache.push_back(package.directory.string());
-        return list;
+        return list.release();
     } catch (const std::exception& error) {
         SetError(error.what());
         return nullptr;
@@ -265,14 +269,9 @@ Ps2Session* ps2_session_start(const char* core_executable, const char* game_file
         request.fullscreen = fullscreen != 0;
         if (user_index >= 0) request.user_index = user_index;
 
-        auto* handle = new Ps2Session();
-        try {
-            handle->session.Start(request);
-        } catch (...) {
-            delete handle;
-            throw;
-        }
-        return handle;
+        auto handle = std::make_unique<Ps2Session>();
+        handle->session.Start(request);
+        return handle.release();
     } catch (const std::exception& error) {
         SetError(error.what());
         return nullptr;

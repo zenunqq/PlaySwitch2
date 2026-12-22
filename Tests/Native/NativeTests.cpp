@@ -522,6 +522,47 @@ void TestCacheTrimmer() {
     fs::remove_all(root);
 }
 
+void TestCompanionsInRoms() {
+    using namespace playswitch2;
+    const fs::path root = MakeTempRoot("companions");
+    Touch(root / "roms" / "Base [0100AAAA00000000].nsp");
+    Touch(root / "roms" / "Base patch [0100AAAA00000800].nsp");
+    Touch(root / "roms" / "Base extra [0100AAAA00001001].nsp");
+    Touch(root / "roms" / "Orphan patch [0100BBBB00000800].nsp");
+
+    GameLibrary library(root);
+    library.Rescan();
+    CHECK(library.Games().size() == 2);
+    const GameEntry* base = library.FindByTitleId("0100AAAA00000000");
+    CHECK(base != nullptr && base->update_files.size() == 1 && base->dlc_files.size() == 1);
+    CHECK(library.FindByTitleId("0100BBBB00000800") != nullptr);
+    fs::remove_all(root);
+}
+
+void TestRepeatedSaveOperationsKeepEveryCopy() {
+    using namespace playswitch2;
+    const fs::path root = MakeTempRoot("repeat-games");
+    const fs::path data = MakeTempRoot("repeat-data");
+    const fs::path live = MakeTempRoot("repeat-live") / "save";
+    const std::string id = "0100AAAA00000000";
+    Touch(live / "data.bin", "first");
+    Touch(root / "save-import" / id / "data.bin", "second");
+
+    SaveManager manager(root, data);
+    CHECK(manager.ExportSave(id, live) != manager.ExportSave(id, live));
+    const fs::path first_backup = manager.ImportSave(id, live);
+    const fs::path second_backup = manager.ImportSave(id, live);
+    CHECK(first_backup != second_backup);
+    std::ifstream kept(first_backup / "data.bin");
+    std::string content;
+    std::getline(kept, content);
+    CHECK(content == "first");
+
+    fs::remove_all(root);
+    fs::remove_all(data);
+    fs::remove_all(live.parent_path());
+}
+
 }  // namespace
 
 int main() {
@@ -530,6 +571,8 @@ int main() {
     TestMods();
     TestSaves();
     TestCApi();
+    TestCompanionsInRoms();
+    TestRepeatedSaveOperationsKeepEveryCopy();
     TestContentVersion();
     TestCacheTrimmer();
     TestButtonMapping();

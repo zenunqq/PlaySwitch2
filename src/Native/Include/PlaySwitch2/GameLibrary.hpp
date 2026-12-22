@@ -46,7 +46,10 @@ public:
 
 private:
     void ScanRoms();
+    void AttachInstalledCompanions();
     void AttachUpdates();
+    void Attach(const std::filesystem::path& file, const std::string& title_id);
+    void SortCompanions();
 
     std::filesystem::path root_;
     std::vector<GameEntry> games_;

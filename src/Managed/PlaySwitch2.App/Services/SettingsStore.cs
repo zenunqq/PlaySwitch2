@@ -49,6 +49,16 @@ public sealed class SettingsStore(string settingsPath)
 
     private static AppSettings Normalize(AppSettings settings)
     {
+        settings.Profiles ??= new List<Profile>();
+        settings.Profiles.RemoveAll(profile => profile is null);
+        foreach (var profile in settings.Profiles)
+        {
+            profile.Video ??= VideoSettings.Defaults();
+            profile.Performance ??= PerformanceSettings.Defaults();
+            profile.Games ??= new Dictionary<string, GameOverrides>();
+            profile.RecentlyPlayed ??= new List<string>();
+        }
+
         if (settings.Profiles.Count == 0)
         {
             settings.Profiles.Add(new Profile());

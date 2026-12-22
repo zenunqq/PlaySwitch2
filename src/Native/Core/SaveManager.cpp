@@ -14,6 +14,16 @@ namespace {
 
 namespace fs = std::filesystem;
 
+fs::path UnusedPath(const fs::path& wanted) {
+    std::error_code error;
+    fs::path candidate = wanted;
+    for (int suffix = 2; fs::exists(candidate, error); ++suffix) {
+        candidate = wanted;
+        candidate += "-" + std::to_string(suffix);
+    }
+    return candidate;
+}
+
 std::string ValidatedTitleId(const std::string& title_id) {
     if (title_id.size() != 16) throw SaveError("title id must be 16 hexadecimal characters");
     std::string upper = title_id;
@@ -70,7 +80,7 @@ std::string SaveManager::Timestamp() {
 }
 
 fs::path SaveManager::BackupDirectoryFor(const std::string& title_id) const {
-    return backup_root_ / title_id / Timestamp();
+    return UnusedPath(backup_root_ / title_id / Timestamp());
 }
 
 bool SaveManager::HasImportableSave(const std::string& title_id) const {
@@ -86,7 +96,7 @@ fs::path SaveManager::ExportSave(const std::string& title_id, const fs::path& li
     if (!fs::is_directory(live_save_directory, error)) {
         throw SaveError("no save data at " + live_save_directory.string());
     }
-    const fs::path destination = export_root_ / (id + "-" + Timestamp());
+    const fs::path destination = UnusedPath(export_root_ / (id + "-" + Timestamp()));
     CopyTree(live_save_directory, destination);
     return destination;
 }

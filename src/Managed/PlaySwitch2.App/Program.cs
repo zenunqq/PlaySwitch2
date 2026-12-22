@@ -1,15 +1,17 @@
+using System.Text.Json;
+using PlaySwitch2.Models;
 using PlaySwitch2.Services;
 
 var appDataRoot = Environment.GetEnvironmentVariable("PLAYSWITCH2_DATA") ?? "/data/playswitch2";
 var store = new SettingsStore(Path.Combine(appDataRoot, "config", "playswitch2.json"));
-var settings = await store.LoadAsync();
-var profiles = new ProfileManager(settings);
-
-var gameFilesRoot = Environment.GetEnvironmentVariable("PLAYSWITCH2_GAMES") ?? settings.GameFilesRoot;
 var command = args.Length > 0 ? args[0].ToLowerInvariant() : "list";
 
 try
 {
+    var settings = await store.LoadAsync();
+    var profiles = new ProfileManager(settings);
+    var gameFilesRoot = Environment.GetEnvironmentVariable("PLAYSWITCH2_GAMES") ?? settings.GameFilesRoot;
+
     using var library = new NativeGameLibrary(gameFilesRoot);
 
     switch (command)
@@ -97,9 +99,10 @@ try
                 return 1;
             }
 
-            var (video, performance) = profiles.Effective(game.TitleId);
+            var gameKey = game.TitleId.Length > 0 ? game.TitleId : Path.GetFileNameWithoutExtension(game.FilePath);
+            var (video, performance) = profiles.Effective(gameKey);
             var configPath = new CoreConfigService(Path.Combine(appDataRoot, "config", "core"))
-                .Write(game.TitleId, video, performance);
+                .Write(gameKey, video, performance);
 
             using var session = EmulatorSessionService.Start(
                 settings.CoreExecutable,
@@ -107,7 +110,7 @@ try
                 configPath,
                 fullscreen: true,
                 userIndex: 0);
-            profiles.RecordPlayed(game.TitleId);
+            profiles.RecordPlayed(gameKey);
             await store.SaveAsync(settings);
 
             using var cancellation = new CancellationTokenSource();
@@ -121,7 +124,7 @@ try
             {
                 var final = await session.WaitForExitAsync(cancellation.Token);
                 Console.WriteLine($"core finished: {final.State} exit={final.ExitCode} signal={final.SignalNumber}");
-                return final.ExitCode;
+                return final.State == SessionState.Signaled ? 128 + final.SignalNumber : final.ExitCode;
             }
             catch (OperationCanceledException)
             {
@@ -138,7 +141,8 @@ try
     await store.SaveAsync(settings);
     return 0;
 }
-catch (NativeException error)
+catch (Exception error) when (error is NativeException or IOException or JsonException or
+    UnauthorizedAccessException or ArgumentException or InvalidOperationException or DllNotFoundException)
 {
     Console.Error.WriteLine(error.Message);
     return 1;

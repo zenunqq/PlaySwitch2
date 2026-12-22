@@ -134,7 +134,9 @@ GameLibrary::GameLibrary(fs::path game_files_root) : root_(std::move(game_files_
 void GameLibrary::Rescan() {
     games_.clear();
     ScanRoms();
+    AttachInstalledCompanions();
     AttachUpdates();
+    SortCompanions();
 }
 
 const GameEntry* GameLibrary::FindByTitleId(const std::string& title_id) const {
@@ -183,6 +185,42 @@ void GameLibrary::ScanRoms() {
     });
 }
 
+void GameLibrary::Attach(const fs::path& file, const std::string& title_id) {
+    const std::uint64_t other_id = ParseHex64(title_id);
+    for (GameEntry& game : games_) {
+        if (game.title_id.empty()) continue;
+        switch (Classify(ParseHex64(game.title_id), other_id)) {
+            case Companion::Update:
+                game.update_files.push_back(file);
+                break;
+            case Companion::Dlc:
+                game.dlc_files.push_back(file);
+                break;
+            case Companion::None:
+                break;
+        }
+    }
+}
+
+void GameLibrary::AttachInstalledCompanions() {
+    const auto has_base = [this](const GameEntry& entry) {
+        if (entry.title_id.empty()) return false;
+        const std::uint64_t id = ParseHex64(entry.title_id);
+        return std::any_of(games_.begin(), games_.end(), [id](const GameEntry& base) {
+            return !base.title_id.empty() && Classify(ParseHex64(base.title_id), id) != Companion::None;
+        });
+    };
+
+    std::vector<std::pair<fs::path, std::string>> companions;
+    std::vector<GameEntry> bases;
+    for (const GameEntry& entry : games_) {
+        if (has_base(entry)) companions.emplace_back(entry.file_path, entry.title_id);
+        else bases.push_back(entry);
+    }
+    games_ = std::move(bases);
+    for (const auto& [file, title_id] : companions) Attach(file, title_id);
+}
+
 void GameLibrary::AttachUpdates() {
     std::error_code error;
     const fs::path updates = UpdatesDirectory();
@@ -192,25 +230,11 @@ void GameLibrary::AttachUpdates() {
          !error && it != end; it.increment(error)) {
         std::error_code entry_error;
         if (!it->is_regular_file(entry_error) || !FormatFromPath(it->path())) continue;
-        const auto other = ExtractTitleId(it->path().filename().string());
-        if (!other) continue;
-        const std::uint64_t other_id = ParseHex64(*other);
-
-        for (GameEntry& game : games_) {
-            if (game.title_id.empty()) continue;
-            switch (Classify(ParseHex64(game.title_id), other_id)) {
-                case Companion::Update:
-                    game.update_files.push_back(it->path());
-                    break;
-                case Companion::Dlc:
-                    game.dlc_files.push_back(it->path());
-                    break;
-                case Companion::None:
-                    break;
-            }
-        }
+        if (const auto title_id = ExtractTitleId(it->path().filename().string())) Attach(it->path(), *title_id);
     }
+}
 
+void GameLibrary::SortCompanions() {
     for (GameEntry& game : games_) {
         std::sort(game.update_files.begin(), game.update_files.end());
         std::sort(game.dlc_files.begin(), game.dlc_files.end());
