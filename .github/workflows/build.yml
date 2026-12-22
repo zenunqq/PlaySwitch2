@@ -20,3 +20,19 @@ jobs:
       - run: ctest --test-dir Build --output-on-failure
       - run: dotnet build src/Managed/PlaySwitch2.sln
       - run: Tests/Integration/smoke.sh
+
+  ps5-cross-compile:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - run: sudo apt-get update && sudo apt-get install -y clang-18 lld-18 wget
+      - run: make -C third_party/ps5-payload-sdk DESTDIR="$HOME/ps5-payload-sdk" install
+      - run: sudo -E PS5_PAYLOAD_SDK="$HOME/ps5-payload-sdk" bash third_party/ps5-payload-sdk/libcxx.sh
+      - env:
+          PS5_PAYLOAD_SDK: /home/runner/ps5-payload-sdk
+        run: |
+          cmake --preset ps5
+          cmake --build --preset ps5
+          file BuildPS5/Output/libplayswitch2native.so | grep -q "x86-64"

@@ -1,0 +1,28 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "host",
+      "displayName": "Host build (native tests)",
+      "binaryDir": "${sourceDir}/Build"
+    },
+    {
+      "name": "ps5",
+      "displayName": "PS5 cross-build (Prospero/FreeBSD)",
+      "binaryDir": "${sourceDir}/BuildPS5",
+      "toolchainFile": "$env{PS5_PAYLOAD_SDK}/toolchain/prospero.cmake",
+      "cacheVariables": {
+        "PLAYSWITCH2_BUILD_TESTS": "OFF"
+      },
+      "condition": {
+        "type": "notEquals",
+        "lhs": "$env{PS5_PAYLOAD_SDK}",
+        "rhs": ""
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "host", "configurePreset": "host" },
+    { "name": "ps5", "configurePreset": "ps5" }
+  ]
+}

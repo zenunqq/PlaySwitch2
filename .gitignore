@@ -3,3 +3,5 @@ bin/
 obj/
 *.user
 .vs/
+BuildPS5/
+third_party/ps5-payload-sdk-install/
